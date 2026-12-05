@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pocket Memo 💜
 // @namespace    pocket-memo-independent
-// @version      2.0.0
+// @version      2.0.1
 // @updateURL    https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @downloadURL  https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @icon         https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo-icon.png
@@ -672,7 +672,7 @@ const pcCss=document.createElement('style');pcCss.textContent=`#pm-panel .pc-swi
 
 
 /* Pocket Memo 2.0 visual shell. Original memo/calendar/checklist logic and keys remain intact. */
-const pm2Version='2.0.0';
+const pm2Version='2.0.1';
 const pm2Css=document.createElement('style');
 pm2Css.textContent=`
 #pm-panel{--p2-bg:#211e2d;--p2-surface:#2b2739;--p2-card:#332e43;--p2-line:#49415a;--p2-text:#f4effb;--p2-muted:#b4a9c5;--p2-accent:#9c7cc7;top:4vh!important;right:4vw!important;left:auto!important;bottom:auto!important;width:min(900px,92vw)!important;height:min(790px,92dvh);max-height:92dvh!important;min-width:min(350px,90vw);min-height:300px;resize:both;overflow:auto!important;padding:18px!important;background:var(--p2-bg)!important;color:var(--p2-text)!important;border:1px solid #5b4c74!important;border-radius:20px!important;box-shadow:0 24px 80px #0009!important;scrollbar-color:#67547d transparent}
@@ -745,7 +745,7 @@ const pm2ParseVersion=v=>{const m=String(v||'').match(/^v?(\d+(?:\.\d+)*)(?:-([a
 function pm2Compare(a,b){const A=pm2ParseVersion(a),B=pm2ParseVersion(b);if(!A||!B)return 0;for(let i=0;i<Math.max(A.nums.length,B.nums.length);i++){const d=(A.nums[i]||0)-(B.nums[i]||0);if(d)return d}if(!A.pre&&B.pre)return 1;if(A.pre&&!B.pre)return -1;if(A.pre!==B.pre){const ranks={alpha:1,beta:2,rc:3};return (ranks[A.pre]||0)-(ranks[B.pre]||0)}return A.preNum-B.preNum}
 const pm2SafeText=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function pm2HasUpdate(){return pm2CheckState==='ok'&&pm2Latest&&pm2Compare(pm2Latest,pm2Version)>0}
-function pm2Status(){if(pm2CheckState==='checking')return '<span class="pm2-status unknown">업데이트 확인 중</span>';if(pm2CheckState==='failed')return '<span class="pm2-status unknown">업데이트 확인 불가</span>';if(pm2HasUpdate())return '<button type="button" class="pm2-status needs-update" data-pm2-update-toggle aria-expanded="false" title="새 버전 정보 보기">✧ 새 버전 v'+pm2SafeText(pm2Latest)+'</button>';return '<span class="pm2-status">● 최신 버전</span>'}
+function pm2Status(){if(pm2CheckState==='checking')return '<span class="pm2-status unknown">업데이트 확인 중</span>';if(pm2CheckState==='failed')return '<span class="pm2-status unknown">업데이트 확인 불가</span>';if(pm2HasUpdate())return '<button type="button" class="pm2-status needs-update" data-pm2-update-toggle aria-expanded="false" title="새 버전 정보 보기">✧ 새 버전 v'+pm2SafeText(pm2Latest)+'</button>';if(pm2Compare(pm2Latest,pm2Version)<0)return '<span class="pm2-status unknown">배포 버전 v'+pm2SafeText(pm2Latest)+'</span>';return '<span class="pm2-status">● 최신 버전</span>'}
 function pm2RefreshStatus(){const meta=panel.querySelector('.pm2-meta');if(!meta)return;meta.innerHTML='<span>v'+pm2SafeText(pm2Version)+'</span>'+pm2Status();const toggle=meta.querySelector('[data-pm2-update-toggle]');if(toggle)toggle.onclick=()=>{const detail=panel.querySelector('.pm2-update-detail');if(!detail)return;detail.hidden=!detail.hidden;toggle.setAttribute('aria-expanded',String(!detail.hidden))};const detail=panel.querySelector('.pm2-update-detail');if(detail){detail.hidden=true;detail.innerHTML=pm2HasUpdate()?'<div class="pm2-update-title">✧ 새 업데이트를 사용할 수 있어요</div><div class="pm2-update-desc">설치된 버전 v'+pm2SafeText(pm2Version)+' · 새 버전 v'+pm2SafeText(pm2Latest)+'</div><a class="pm2-update-link" href="'+pm2InstallUrl+'" target="_blank" rel="noopener noreferrer">새 버전 설치하기 ↗</a>':''}}
 function pm2Decorate(){if(panel.hidden)return;const head=panel.querySelector('.pm-titlebar');if(!head||head.dataset.pm2==='1')return;head.dataset.pm2='1';const brand=head.querySelector('.pm-brand');if(brand)brand.textContent='♧ Pocket Memo 2.0 ♡';const row=head.querySelector('.pm-row');if(row){const actions=document.createElement('span');actions.className='pm2-actions';const full=document.createElement('button');full.type='button';full.title='전체 화면 / 원래 크기';full.setAttribute('aria-label','전체 화면 전환');full.textContent='⛶';full.onclick=()=>{panel.classList.toggle('pm2-full');full.textContent=panel.classList.contains('pm2-full')?'❐':'⛶'};const close=row.querySelector('[data-action="close"], [data-pc-action="close"], [data-check-close]');actions.appendChild(full);if(close){close.parentNode.removeChild(close);actions.appendChild(close)}row.appendChild(actions)}const meta=document.createElement('div');meta.className='pm2-meta';head.appendChild(meta);const detail=document.createElement('div');detail.className='pm2-update-detail';detail.hidden=true;head.appendChild(detail);pm2RefreshStatus();}
 // The dark theme's general button background must not cover user-selected palette colors.
@@ -759,7 +759,32 @@ function pm2RestoreColorControls(){
 }
 const pm2Observer=new MutationObserver(()=>{if(!panel.hidden){pm2Decorate();pm2RestoreColorControls()}});
 pm2Observer.observe(panel,{childList:true});
-async function pm2CheckUpdates(){try{const k='pocket-memo:2:update-check';const old=JSON.parse(localStorage.getItem(k)||'null');if(old&&old.at&&Date.now()-old.at<6*60*60*1000&&/^\d+(?:\.\d+)+/.test(old.version)){pm2Latest=old.version;pm2CheckState='ok';pm2RefreshStatus();return}const ctrl=typeof AbortController!=='undefined'?new AbortController():null;const timeout=ctrl?setTimeout(()=>ctrl.abort(),10000):null;let res;try{res=await fetch(pm2UpdateUrl,{cache:'no-store',signal:ctrl?.signal})}finally{if(timeout)clearTimeout(timeout)}if(!res.ok)throw Error('HTTP '+res.status);const head=(await res.text()).slice(0,5000);const m=head.match(/^\s*\/\/\s*@version\s+(\S+)/m);if(!m)throw Error('version missing');pm2Latest=m[1];pm2CheckState='ok';try{localStorage.setItem(k,JSON.stringify({at:Date.now(),version:pm2Latest}))}catch{}}catch(e){pm2CheckState='failed';console.warn('[Pocket Memo] update check:',e)}pm2RefreshStatus()}
+let pm2Pending=null,pm2LastAttempt=0;
+async function pm2CheckUpdates(){
+ if(pm2Pending)return pm2Pending;
+ pm2LastAttempt=Date.now();
+ pm2Pending=(async()=>{
+  try{
+   const url=pm2UpdateUrl+'?pm_check='+Date.now()+'-'+Math.random().toString(36).slice(2);
+   const ctrl=typeof AbortController!=='undefined'?new AbortController():null;
+   const timer=ctrl?setTimeout(()=>ctrl.abort(),15000):null;
+   let body;
+   try{const res=await fetch(url,{cache:'no-store',credentials:'omit',signal:ctrl?.signal});if(!res.ok)throw Error('HTTP '+res.status);body=await res.text();}finally{if(timer)clearTimeout(timer)}
+   const m=body.slice(0,5000).match(/^\s*\/\/\s*@version\s+(\S+)/m);
+   if(!m||!/^\d+(?:\.\d+)+(?:-[a-z]+(?:[.\-]?\d+)?)?$/i.test(m[1]))throw Error('invalid version');
+   pm2Latest=m[1];pm2CheckState='ok';
+  }catch(e){pm2CheckState='failed';console.warn('[Pocket Memo] update check:',e)}
+  pm2RefreshStatus();
+ })();
+ try{await pm2Pending}finally{pm2Pending=null}
+}
+// Check at startup, when returning to the page, when opening the panel, and periodically while visible.
+const pm2CheckOnReturn=()=>{if(!document.hidden&&Date.now()-pm2LastAttempt>=5000)pm2CheckUpdates()};
+window.addEventListener('focus',pm2CheckOnReturn);
+window.addEventListener('pageshow',pm2CheckOnReturn);
+document.addEventListener('visibilitychange',pm2CheckOnReturn);
+new MutationObserver(()=>{if(!panel.hidden)pm2CheckOnReturn()}).observe(panel,{attributes:true,attributeFilter:['hidden']});
+setInterval(()=>{if(!document.hidden)pm2CheckUpdates()},60000);
 
 data=read(current);calLoad();checkLoad();render();pcRenderWidget();checkRenderSeparateWidget();
 pm2Decorate();pm2RestoreColorControls();pm2CheckUpdates();setInterval(changeRoom,500);window.addEventListener('popstate',changeRoom);window.addEventListener('hashchange',changeRoom);
