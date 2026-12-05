@@ -764,4 +764,3 @@ async function pm2CheckUpdates(){try{const k='pocket-memo:2:update-check';const 
 data=read(current);calLoad();checkLoad();render();pcRenderWidget();checkRenderSeparateWidget();
 pm2Decorate();pm2RestoreColorControls();pm2CheckUpdates();setInterval(changeRoom,500);window.addEventListener('popstate',changeRoom);window.addEventListener('hashchange',changeRoom);
 })();
-
