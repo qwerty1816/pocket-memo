@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pocket Memo 💜
 // @namespace    pocket-memo-independent
-// @version      2.0.3
+// @version      2.0.4
 // @updateURL    https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @downloadURL  https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @icon         https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo-icon.png
@@ -435,7 +435,7 @@ function chatAnchor(c){let best=c;const cr=c.getBoundingClientRect();for(let e=c
 function sceneButton(){for(const e of document.body.children){const b=e.shadowRoot?.querySelector('#launch[aria-label="서사 컨트롤러"]');if(b&&b.getClientRects().length&&getComputedStyle(b).visibility!=='hidden')return b;}return null;}
 function placeLauncher(){const c=chatComposer();if(!c||launcherDrag)return;const r=chatAnchor(c).getBoundingClientRect(),sc=sceneButton()?.getBoundingClientRect();let x=launcherPosition?r.left+launcherPosition.x:sc?sc.left-34:r.right-72;let y=launcherPosition?r.top+launcherPosition.y:sc?sc.top:r.top+7;x=Math.max(0,Math.min(innerWidth-28,x));y=Math.max(0,Math.min(innerHeight-28,y));setLauncherXY(x,y);}
 function setLauncherXY(x,y){launcher.style.right='auto';launcher.style.bottom='auto';launcher.style.left=x+'px';launcher.style.top=y+'px';const r=launcher.getBoundingClientRect();launcher.style.left=(2*x-r.left)+'px';launcher.style.top=(2*y-r.top)+'px';}
-function syncLauncherVisibility(){const c=chatComposer();let show=!!(room()&&current&&c);if(show){const r=c.getBoundingClientRect();const hit=document.elementFromPoint(Math.max(1,Math.min(innerWidth-2,r.left+r.width/2)),Math.max(1,Math.min(innerHeight-2,r.top+Math.min(r.height/2,20))));show=!!hit&&(root.contains(hit)||c.contains(hit)||hit.contains(c));}launcher.style.display=show?'':'none';if(show)placeLauncher();}
+function syncLauncherVisibility(){const c=chatComposer();let show=!!(room()&&current&&c);if(show){const r=c.getBoundingClientRect();const hit=document.elementFromPoint(Math.max(1,Math.min(innerWidth-2,r.left+r.width/2)),Math.max(1,Math.min(innerHeight-2,r.top+Math.min(r.height/2,20))));show=!!hit&&(root.contains(hit)||c.contains(hit)||hit.contains(c));}if(show){launcher.style.display='';placeLauncher();const r=launcher.getBoundingClientRect();const prior=launcher.style.pointerEvents;launcher.style.pointerEvents='none';try{const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);const anchor=chatAnchor(c);show=!!hit&&(anchor.contains(hit)||hit.contains(anchor)||root.contains(hit));}finally{launcher.style.pointerEvents=prior;}}launcher.style.visibility=show?'':'hidden';launcher.style.display=show?'':'none';}
 function launcherBegin(x,y,type,id){if(launcherDrag)return;const r=launcher.getBoundingClientRect();launcherDrag={x,y,left:r.left,top:r.top,type,id,moved:false};suppressLauncherClick=false;}
 function launcherMove(x,y){const a=launcherDrag;if(!a)return;const dx=x-a.x,dy=y-a.y;if(Math.abs(dx)+Math.abs(dy)>5)a.moved=true;if(a.moved)setLauncherXY(Math.max(0,Math.min(innerWidth-28,a.left+dx)),Math.max(0,Math.min(innerHeight-28,a.top+dy)));}
 function launcherFinish(){if(!launcherDrag)return;if(launcherDrag.moved){const c=chatComposer();if(c){const a=chatAnchor(c).getBoundingClientRect(),r=launcher.getBoundingClientRect();launcherPosition={x:r.left-a.left,y:r.top-a.top};try{localStorage.setItem(launcherKey,JSON.stringify(launcherPosition))}catch{}}suppressLauncherClick=true;}launcherDrag=null;}
@@ -633,7 +633,7 @@ const pcCss=document.createElement('style');pcCss.textContent=`#pm-panel .pc-swi
 
 
 /* Pocket Memo 2.0 visual shell. Original memo/calendar/checklist logic and keys remain intact. */
-const pm2Version='2.0.3';
+const pm2Version='2.0.4';
 const pm2Css=document.createElement('style');
 pm2Css.textContent=`
 #pm-panel{--p2-bg:#211e2d;--p2-surface:#2b2739;--p2-card:#332e43;--p2-line:#49415a;--p2-text:#f4effb;--p2-muted:#b4a9c5;--p2-accent:#9c7cc7;top:4vh!important;right:4vw!important;left:auto!important;bottom:auto!important;width:min(900px,92vw)!important;height:min(790px,92dvh);max-height:92dvh!important;min-width:min(350px,90vw);min-height:300px;resize:both;overflow:auto!important;padding:18px!important;background:var(--p2-bg)!important;color:var(--p2-text)!important;border:1px solid #5b4c74!important;border-radius:20px!important;box-shadow:0 24px 80px #0009!important;scrollbar-color:#67547d transparent}
