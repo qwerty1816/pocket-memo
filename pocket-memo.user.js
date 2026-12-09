@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pocket Memo 💜
 // @namespace    pocket-memo-independent
-// @version      2.0.2
+// @version      2.0.3
 // @updateURL    https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @downloadURL  https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @icon         https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo-icon.png
@@ -633,7 +633,7 @@ const pcCss=document.createElement('style');pcCss.textContent=`#pm-panel .pc-swi
 
 
 /* Pocket Memo 2.0 visual shell. Original memo/calendar/checklist logic and keys remain intact. */
-const pm2Version='2.0.2';
+const pm2Version='2.0.3';
 const pm2Css=document.createElement('style');
 pm2Css.textContent=`
 #pm-panel{--p2-bg:#211e2d;--p2-surface:#2b2739;--p2-card:#332e43;--p2-line:#49415a;--p2-text:#f4effb;--p2-muted:#b4a9c5;--p2-accent:#9c7cc7;top:4vh!important;right:4vw!important;left:auto!important;bottom:auto!important;width:min(900px,92vw)!important;height:min(790px,92dvh);max-height:92dvh!important;min-width:min(350px,90vw);min-height:300px;resize:both;overflow:auto!important;padding:18px!important;background:var(--p2-bg)!important;color:var(--p2-text)!important;border:1px solid #5b4c74!important;border-radius:20px!important;box-shadow:0 24px 80px #0009!important;scrollbar-color:#67547d transparent}
@@ -698,6 +698,7 @@ pm2Css.textContent+=`
 #pm-panel .pm2-update-link{display:block;text-align:center;width:100%;box-sizing:border-box;padding:9px 10px;border-radius:8px;border:1px solid #8f73b6;background:#49365f;color:#f1e6ff;text-decoration:none;font-size:12px;font-weight:650}
 #pm-panel .pm2-update-link:hover{background:#62477e}
 `;document.head.appendChild(pm2Css);
+const pm2BadgeCss=document.createElement('style');pm2BadgeCss.textContent='#pm-launch.pm2-has-update::after{content:"";position:absolute;top:0;right:0;width:8px;height:8px;border-radius:50%;background:#d5a3ff;box-shadow:0 0 0 1px #352c42;pointer-events:none;}';document.head.appendChild(pm2BadgeCss);
 const pm2UpdateUrl='https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js';
 const pm2InstallUrl=pm2UpdateUrl;
 let pm2Latest=null,pm2CheckState='checking';
@@ -707,7 +708,8 @@ function pm2Compare(a,b){const A=pm2ParseVersion(a),B=pm2ParseVersion(b);if(!A||
 const pm2SafeText=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function pm2HasUpdate(){return pm2CheckState==='ok'&&pm2Latest&&pm2Compare(pm2Latest,pm2Version)>0}
 function pm2Status(){if(pm2CheckState==='checking')return '<span class="pm2-status unknown">업데이트 확인 중</span>';if(pm2CheckState==='failed')return '<span class="pm2-status unknown">업데이트 확인 불가</span>';if(pm2HasUpdate())return '<button type="button" class="pm2-status needs-update" data-pm2-update-toggle aria-expanded="false" title="새 버전 정보 보기">✧ 새 버전 v'+pm2SafeText(pm2Latest)+'</button>';if(pm2Compare(pm2Latest,pm2Version)<0)return '<span class="pm2-status unknown">배포 버전 v'+pm2SafeText(pm2Latest)+'</span>';return '<span class="pm2-status">● 최신 버전</span>'}
-function pm2RefreshStatus(){const meta=panel.querySelector('.pm2-meta');if(!meta)return;meta.innerHTML='<span>v'+pm2SafeText(pm2Version)+'</span>'+pm2Status();const toggle=meta.querySelector('[data-pm2-update-toggle]');if(toggle)toggle.onclick=()=>{const detail=panel.querySelector('.pm2-update-detail');if(!detail)return;detail.hidden=!detail.hidden;toggle.setAttribute('aria-expanded',String(!detail.hidden))};const detail=panel.querySelector('.pm2-update-detail');if(detail){detail.hidden=true;detail.innerHTML=pm2HasUpdate()?'<div class="pm2-update-title">✧ 새 업데이트를 사용할 수 있어요</div><div class="pm2-update-desc">설치된 버전 v'+pm2SafeText(pm2Version)+' · 새 버전 v'+pm2SafeText(pm2Latest)+'</div><a class="pm2-update-link" href="'+pm2InstallUrl+'" target="_blank" rel="noopener noreferrer">새 버전 설치하기 ↗</a>':''}}
+function pm2RefreshLauncher(){const available=!!pm2HasUpdate();launcher.classList.toggle('pm2-has-update',available);launcher.title=available?'Pocket Memo · 새 버전 v'+pm2Latest:'Pocket Memo';launcher.setAttribute('aria-label',launcher.title);}
+function pm2RefreshStatus(){pm2RefreshLauncher();const meta=panel.querySelector('.pm2-meta');if(!meta)return;meta.innerHTML='<span>v'+pm2SafeText(pm2Version)+'</span>'+pm2Status();const toggle=meta.querySelector('[data-pm2-update-toggle]');if(toggle)toggle.onclick=()=>{const detail=panel.querySelector('.pm2-update-detail');if(!detail)return;detail.hidden=!detail.hidden;toggle.setAttribute('aria-expanded',String(!detail.hidden))};const detail=panel.querySelector('.pm2-update-detail');if(detail){detail.hidden=true;detail.innerHTML=pm2HasUpdate()?'<div class="pm2-update-title">✧ 새 업데이트를 사용할 수 있어요</div><div class="pm2-update-desc">설치된 버전 v'+pm2SafeText(pm2Version)+' · 새 버전 v'+pm2SafeText(pm2Latest)+'</div><a class="pm2-update-link" href="'+pm2InstallUrl+'" target="_blank" rel="noopener noreferrer">새 버전 설치하기 ↗</a>':''}}
 function pm2Decorate(){if(panel.hidden)return;const head=panel.querySelector('.pm-titlebar');if(!head||head.dataset.pm2==='1')return;head.dataset.pm2='1';const brand=head.querySelector('.pm-brand');if(brand)brand.textContent='♧ Pocket Memo 2.0 ♡';const row=head.querySelector('.pm-row');if(row){const actions=document.createElement('span');actions.className='pm2-actions';const full=document.createElement('button');full.type='button';full.title='전체 화면 / 원래 크기';full.setAttribute('aria-label','전체 화면 전환');full.textContent='⛶';full.onclick=()=>{panel.classList.toggle('pm2-full');full.textContent=panel.classList.contains('pm2-full')?'❐':'⛶'};const close=row.querySelector('[data-action="close"], [data-pc-action="close"], [data-check-close]');actions.appendChild(full);if(close){close.parentNode.removeChild(close);actions.appendChild(close)}row.appendChild(actions)}const meta=document.createElement('div');meta.className='pm2-meta';head.appendChild(meta);const detail=document.createElement('div');detail.className='pm2-update-detail';detail.hidden=true;head.appendChild(detail);pm2RefreshStatus();}
 // The dark theme's general button background must not cover user-selected palette colors.
 function pm2RestoreColorControls(){
