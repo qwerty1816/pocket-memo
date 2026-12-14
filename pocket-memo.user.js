@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pocket Memo 💜
 // @namespace    pocket-memo-independent
-// @version      2.0.4
+// @version      2.0.6
 // @updateURL    https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @downloadURL  https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @icon         https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo-icon.png
@@ -425,20 +425,49 @@ async function importFile(file){if(file.size>5*1024*1024){alert('백업 파일�
 const normalize=n=>{const base=newNote();return {...base,...n,id:String(n.id||uid()),title:String(n.title||''),text:String(n.text||''),folder:String(n.folder||''),tags:Array.isArray(n.tags)?n.tags.map(String):[],style:{...base.style,...(n.style&&typeof n.style==='object'?n.style:{})},formats:{...base.formats,...(n.formats&&typeof n.formats==='object'?n.formats:{})},highlights:Array.isArray(n.highlights)?n.highlights.filter(h=>h&&typeof h.phrase==='string'&&(h.format||validHex(h.color))).slice(0,500):[],folded:!!n.folded,emoji:String(n.emoji||'💌'),shown:!!n.shown,positionLocked:!!n.positionLocked,contentLocked:!!n.contentLocked}};
 const folders=incoming.folders.filter(f=>f&&typeof f.id==='string'&&typeof f.name==='string').map(f=>({id:f.id,name:f.name}));const notes=incoming.notes.filter(n=>n&&typeof n==='object').map(normalize);
 const oldData=JSON.parse(JSON.stringify(data));if(mode==='2'){data={version:1,folders,notes}}else{const folderIds=new Set(data.folders.map(f=>f.id)),noteIds=new Set(data.notes.map(n=>n.id));for(const f of folders)if(!folderIds.has(f.id)){data.folders.push(f);folderIds.add(f.id)}for(const n of notes)if(!noteIds.has(n.id)){data.notes.push(n);noteIds.add(n.id)}}if(!persist()){data=oldData;alert('복원 저장에 실패했습니다. 기존 데이터를 유지합니다.');return}selected='';viewMode='read';render();alert('메모 복원이 완료됐어요.')}
-// v2.0.2: anchor launcher to the chat composer, alongside Scene Controller.
+// Independent launcher: layout-viewport coordinates, never follow another widget or composer.
 const launcher=$('#pm-launch',root);
-const launcherKey=PREFIX+'launcher-position:v3';
-let launcherPosition=null, launcherDrag=null, suppressLauncherClick=false;
-try{const p=JSON.parse(localStorage.getItem(launcherKey)||'null');if(p&&Number.isFinite(p.x)&&Number.isFinite(p.y))launcherPosition=p}catch{}
+const launcherKey=PREFIX+'launcher-position:free:v1';
+const legacyLauncherKey=PREFIX+'launcher-position:v3';
+let launcherPosition=null,legacyLauncherPosition=null,launcherDrag=null,suppressLauncherClick=false;
+function readLauncherPos(key){try{const p=JSON.parse(localStorage.getItem(key)||'null');return p&&Number.isFinite(p.x)&&Number.isFinite(p.y)?p:null}catch{return null}}
+launcherPosition=readLauncherPos(launcherKey);legacyLauncherPosition=readLauncherPos(legacyLauncherKey);
+function launcherLayout(){return {width:document.documentElement.clientWidth||innerWidth,height:document.documentElement.clientHeight||innerHeight}}
+function launcherVisibleBounds(){const v=window.visualViewport,l=launcherLayout();return {left:v?.offsetLeft||0,top:v?.offsetTop||0,width:v?.width||l.width,height:v?.height||l.height};}
+let launcherBounds=launcherLayout(),launcherPlaced=false;
+function clampLauncher(x,y,b={left:0,top:0,...launcherBounds}){const w=launcher.offsetWidth||28,h=launcher.offsetHeight||28;return {x:Math.max(b.left+4,Math.min(b.left+b.width-w-4,x)),y:Math.max(b.top+4,Math.min(b.top+b.height-h-4,y))};}
+function launcherEditing(){const e=document.activeElement;return !!(e&&(e.matches('textarea,input,[contenteditable=true]')||e.closest('[contenteditable=true]')));}
+function launcherRectFits(r,b){return r.width>0&&r.height>0&&r.left>=b.left-1&&r.top>=b.top-1&&r.right<=b.left+b.width+1&&r.bottom<=b.top+b.height+1;}
+function persistLauncherPosition(p){try{localStorage.setItem(launcherKey,JSON.stringify(p))}catch{}}
 function chatComposer(){return [...document.querySelectorAll('.__chat_input_textarea[contenteditable=true],.tiptap.ProseMirror[contenteditable=true],[contenteditable=true][data-placeholder*=메시지],textarea[placeholder*=메시지]')].find(e=>e.getClientRects().length&&!root.contains(e)&&!e.closest('[role=dialog]'))}
 function chatAnchor(c){let best=c;const cr=c.getBoundingClientRect();for(let e=c.parentElement,i=0;e&&i<12;e=e.parentElement,i++){const r=e.getBoundingClientRect(),st=getComputedStyle(e);if(r.height>Math.max(420,cr.height+260)||r.width>cr.width+120)break;if(r.width>=cr.width&&r.height>=cr.height){best=e;if(parseFloat(st.borderTopWidth)>0&&parseFloat(st.borderRadius)>4)return e;}}return best;}
-function sceneButton(){for(const e of document.body.children){const b=e.shadowRoot?.querySelector('#launch[aria-label="서사 컨트롤러"]');if(b&&b.getClientRects().length&&getComputedStyle(b).visibility!=='hidden')return b;}return null;}
-function placeLauncher(){const c=chatComposer();if(!c||launcherDrag)return;const r=chatAnchor(c).getBoundingClientRect(),sc=sceneButton()?.getBoundingClientRect();let x=launcherPosition?r.left+launcherPosition.x:sc?sc.left-34:r.right-72;let y=launcherPosition?r.top+launcherPosition.y:sc?sc.top:r.top+7;x=Math.max(0,Math.min(innerWidth-28,x));y=Math.max(0,Math.min(innerHeight-28,y));setLauncherXY(x,y);}
-function setLauncherXY(x,y){launcher.style.right='auto';launcher.style.bottom='auto';launcher.style.left=x+'px';launcher.style.top=y+'px';const r=launcher.getBoundingClientRect();launcher.style.left=(2*x-r.left)+'px';launcher.style.top=(2*y-r.top)+'px';}
-function syncLauncherVisibility(){const c=chatComposer();let show=!!(room()&&current&&c);if(show){const r=c.getBoundingClientRect();const hit=document.elementFromPoint(Math.max(1,Math.min(innerWidth-2,r.left+r.width/2)),Math.max(1,Math.min(innerHeight-2,r.top+Math.min(r.height/2,20))));show=!!hit&&(root.contains(hit)||c.contains(hit)||hit.contains(c));}if(show){launcher.style.display='';placeLauncher();const r=launcher.getBoundingClientRect();const prior=launcher.style.pointerEvents;launcher.style.pointerEvents='none';try{const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);const anchor=chatAnchor(c);show=!!hit&&(anchor.contains(hit)||hit.contains(anchor)||root.contains(hit));}finally{launcher.style.pointerEvents=prior;}}launcher.style.visibility=show?'':'hidden';launcher.style.display=show?'':'none';}
+function pmLauncherMenuRect(e){if(!e?.isConnected||root.contains(e)||e.closest('[hidden],[inert],[aria-hidden="true"],[data-state="closed"]'))return null;const st=getComputedStyle(e);if(st.display==='none'||st.visibility!=='visible'||Number(st.opacity)===0||st.pointerEvents==='none')return null;const r=e.getBoundingClientRect(),w=document.documentElement.clientWidth||innerWidth,h=document.documentElement.clientHeight||innerHeight;if(Math.min(r.right,w)-Math.max(r.left,0)<24||Math.min(r.bottom,h)-Math.max(r.top,0)<24)return null;return r;}
+function pmLauncherMenuOpen(){const html=document.documentElement,w=html.clientWidth||innerWidth;
+ if([...document.querySelectorAll('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"],[data-radix-dialog-content],[data-vaul-drawer]')].some(e=>{const r=pmLauncherMenuRect(e);return r&&r.width>=24&&r.height>=24;}))return true;
+ // PC Base marks its own open overlay regions; a permanent desktop left sidebar is not a popup.
+ if([...document.querySelectorAll('[data-cpb-region="right"][data-cpb-open],[data-cpb-region="left"][data-cpb-open]')].some(e=>pmLauncherMenuRect(e)))return true;
+ const right='main .border-l.border-outline_tertiary,[data-cpb-region="right"],main [class*="w-[260px]"]';
+ const isRight=e=>{const r=pmLauncherMenuRect(e);return r&&r.width>120&&r.height>=180&&r.left<w-100&&r.right>=w-32&&r.width<=Math.min(640,w*.98)&&!/^(MAIN|BODY|HTML)$/.test(e.tagName);};
+ if([...document.querySelectorAll(right)].some(e=>isRight(e)&&/채팅방 설정|스토리 고급 설정|유저 사칭 방지|나의 크래커|키보드 단축키/.test(e.textContent||'')))return true;
+ // Fallback for native menu class changes: require two exact menu labels and a right-edge panel.
+ for(const label of document.querySelectorAll('main p,main span,main h2,main h3,main [role="heading"]')){if(label.childElementCount||! /^(스토리 고급 설정|나의 크래커|채팅방 설정)$/.test((label.textContent||'').trim()))continue;for(let e=label.parentElement,n=0;e&&n<8;n++,e=e.parentElement){if(e.matches('main')||e.querySelector('.__chat_input_textarea,[data-message-group-id]'))break;if(isRight(e)&&/유저 사칭 방지|상황 이미지 보기|키보드 단축키|유저 노트/.test(e.textContent||''))return true;}}
+ if(w<=820&&[...document.querySelectorAll('.bg-sidebar,[data-crack-ui-mobile-chat-list-popover="1"],[data-crack-ui-chat-list-panel="1"]')].some(e=>{const r=pmLauncherMenuRect(e);return r&&r.width>120&&r.height>180&&r.left<32&&r.right>100&&!e.querySelector('.__chat_input_textarea');}))return true;
+ return false;}
+// CSS fixed offsets may differ from rendered coordinates under transformed site/theme containers.
+function setLauncherXY(x,y){launcher.style.right='auto';launcher.style.bottom='auto';launcher.style.left=x+'px';launcher.style.top=y+'px';for(let i=0;i<3;i++){const r=launcher.getBoundingClientRect();if(!r.width||!r.height)break;const dx=x-r.left,dy=y-r.top;if(Math.abs(dx)<.5&&Math.abs(dy)<.5)break;launcher.style.left=(parseFloat(launcher.style.left)+dx)+'px';launcher.style.top=(parseFloat(launcher.style.top)+dy)+'px';}}
+function placeLauncher(c){if(launcherDrag)return;const next=launcherLayout(),v=launcherVisibleBounds(),editing=launcherEditing();if(next.width!==launcherBounds.width&&!editing){launcherBounds=next;launcherPlaced=false;}
+ if(!launcherPlaced){if(!launcherPosition){if(legacyLauncherPosition&&c){const a=chatAnchor(c).getBoundingClientRect();launcherPosition=clampLauncher(a.left+legacyLauncherPosition.x,a.top+legacyLauncherPosition.y);}else{launcherPosition=clampLauncher(launcherBounds.width-84,launcherBounds.height*.42);}persistLauncherPosition(launcherPosition);}
+ const p=clampLauncher(launcherPosition.x,launcherPosition.y);setLauncherXY(p.x,p.y);launcherPlaced=true;}
+ // Never chase the keyboard or pinch zoom. Recover only an actually unreachable launcher.
+ if(editing||Math.abs((window.visualViewport?.scale||1)-1)>.02)return;
+ const r=launcher.getBoundingClientRect();if(launcherRectFits(r,v))return;
+ const p=clampLauncher(v.left+v.width-84,v.top+v.height*.42,v);setLauncherXY(p.x,p.y);
+ const fixed=launcher.getBoundingClientRect();if(launcherRectFits(fixed,v)){launcherPosition={x:fixed.left,y:fixed.top};persistLauncherPosition(launcherPosition);}
+}
+function syncLauncherVisibility(){const c=chatComposer(),show=!!(room()&&current&&c&&!pmLauncherMenuOpen());if(show){if(launcher.style.display==='none')launcher.style.display='';placeLauncher(c);if(launcher.style.visibility==='hidden')launcher.style.visibility='';}else{if(launcherDrag){launcherDrag=null;suppressLauncherClick=true;}if(launcher.style.visibility!=='hidden')launcher.style.visibility='hidden';if(launcher.style.display!=='none')launcher.style.display='none';}}
 function launcherBegin(x,y,type,id){if(launcherDrag)return;const r=launcher.getBoundingClientRect();launcherDrag={x,y,left:r.left,top:r.top,type,id,moved:false};suppressLauncherClick=false;}
-function launcherMove(x,y){const a=launcherDrag;if(!a)return;const dx=x-a.x,dy=y-a.y;if(Math.abs(dx)+Math.abs(dy)>5)a.moved=true;if(a.moved)setLauncherXY(Math.max(0,Math.min(innerWidth-28,a.left+dx)),Math.max(0,Math.min(innerHeight-28,a.top+dy)));}
-function launcherFinish(){if(!launcherDrag)return;if(launcherDrag.moved){const c=chatComposer();if(c){const a=chatAnchor(c).getBoundingClientRect(),r=launcher.getBoundingClientRect();launcherPosition={x:r.left-a.left,y:r.top-a.top};try{localStorage.setItem(launcherKey,JSON.stringify(launcherPosition))}catch{}}suppressLauncherClick=true;}launcherDrag=null;}
+function launcherMove(x,y){const a=launcherDrag;if(!a)return;const dx=x-a.x,dy=y-a.y;if(Math.abs(dx)+Math.abs(dy)>5)a.moved=true;if(a.moved){const p=clampLauncher(a.left+dx,a.top+dy,launcherVisibleBounds());setLauncherXY(p.x,p.y);}}
+function launcherFinish(){if(!launcherDrag)return;if(launcherDrag.moved){const r=launcher.getBoundingClientRect();launcherPosition={x:r.left,y:r.top};persistLauncherPosition(launcherPosition);suppressLauncherClick=true;}launcherDrag=null;}
 launcher.addEventListener('touchstart',e=>{if(e.touches.length!==1)return;const t=e.changedTouches[0];launcherBegin(t.clientX,t.clientY,'touch',t.identifier)},{passive:true});
 launcher.addEventListener('touchmove',e=>{if(launcherDrag?.type!=='touch')return;const t=[...e.changedTouches].find(t=>t.identifier===launcherDrag.id);if(!t)return;launcherMove(t.clientX,t.clientY);if(launcherDrag?.moved&&e.cancelable)e.preventDefault()},{passive:false});
 launcher.addEventListener('touchend',e=>{if(launcherDrag?.type==='touch'&&[...e.changedTouches].some(t=>t.identifier===launcherDrag.id))launcherFinish()});
@@ -633,7 +662,7 @@ const pcCss=document.createElement('style');pcCss.textContent=`#pm-panel .pc-swi
 
 
 /* Pocket Memo 2.0 visual shell. Original memo/calendar/checklist logic and keys remain intact. */
-const pm2Version='2.0.4';
+const pm2Version='2.0.6';
 const pm2Css=document.createElement('style');
 pm2Css.textContent=`
 #pm-panel{--p2-bg:#211e2d;--p2-surface:#2b2739;--p2-card:#332e43;--p2-line:#49415a;--p2-text:#f4effb;--p2-muted:#b4a9c5;--p2-accent:#9c7cc7;top:4vh!important;right:4vw!important;left:auto!important;bottom:auto!important;width:min(900px,92vw)!important;height:min(790px,92dvh);max-height:92dvh!important;min-width:min(350px,90vw);min-height:300px;resize:both;overflow:auto!important;padding:18px!important;background:var(--p2-bg)!important;color:var(--p2-text)!important;border:1px solid #5b4c74!important;border-radius:20px!important;box-shadow:0 24px 80px #0009!important;scrollbar-color:#67547d transparent}
