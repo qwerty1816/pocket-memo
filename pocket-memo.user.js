@@ -1,19 +1,22 @@
 // ==UserScript==
 // @name         Pocket Memo 💜
 // @namespace    pocket-memo-independent
-// @version      2.0.9
+// @version      2.1.0
 // @updateURL    https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @downloadURL  https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @icon         https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo-icon.png
-// @description  라벤더 레이스 메모장 · 편지지 위젯 · 리본 접기 · 방별 저장 · 스토리 달력
+// @description  라벤더 레이스 메모장 · 편지지 위젯 · 리본 접기 · 방별 저장 · 스토리 달력 · 체크리스트 · 대화 북마크
 // @match        https://crack.wrtn.ai/*
+// @match        https://crack.wrtn.com/*
 // @run-at       document-idle
 // @grant        none
 // @noframes
 // ==/UserScript==
 (() => {
 'use strict';
-if (window.__pocketMemoV1) return;
+if (window.__pocketMemoV1 || document.getElementById('pocket-memo-root')) {
+ console.warn('[Pocket Memo] 포켓메모가 이미 실행 중이에요. 중복 설치 여부를 확인해 주세요.');return;
+}
 window.__pocketMemoV1 = true;
 const PREFIX='pocket-memo:v1:';
 const $=(s,base=document)=>base.querySelector(s);
@@ -21,7 +24,7 @@ const uid=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const room=()=>{const p=location.pathname;return (p.match(/^\/stories\/[^/]+\/episodes\/([^/?#]+)/)||p.match(/^\/characters\/[^/]+\/chats\/([^/?#]+)/)||p.match(/^\/u\/[^/]+\/c\/([^/?#]+)/)||[])[1]||''};
 const initial=()=>({version:1,folders:[],notes:[]});
-let calendarTab='memo';
+let calendarTab='memo',archiveModule;
 let current=room(),data=initial(),selected='',filter='',folderFilter='',panelOpen=false,editorTab='content',foldMoveId='',viewMode='read',saveFailed=false;
 const key=id=>PREFIX+'room:'+id;
 function read(id){if(!id)return initial();try{const x=JSON.parse(localStorage.getItem(key(id))||'null');if(x&&Array.isArray(x.notes)&&Array.isArray(x.folders)){if(x.version>1){alert('이 메모는 더 최신 버전에서 저장되었습니다. 덮어쓰지 않도록 주의하세요.');}return x;}}catch(e){console.warn('[Pocket Memo] read',e)}return initial()}
@@ -141,16 +144,19 @@ document.head.appendChild(style);
 root.innerHTML='<button id="pm-launch" title="Pocket Memo">📝</button><section id="pm-panel" hidden></section><div id="pm-widgets"></div>';
 const panel=$('#pm-panel',root),widgets=$('#pm-widgets',root);
 function update(n,fields){Object.assign(n,fields,{updated:Date.now()});persist()}
-function changeRoom(){const next=room();if(next===current){syncLauncherVisibility();return;}current=next;calLoad();checkLoad();pcRenderWidget();checkRenderSeparateWidget();calendarTab='memo';data=read(current);selected='';filter='';folderFilter='';viewMode='read';foldMoveId='';panelOpen=false;render();syncLauncherVisibility();}
+function changeRoom(){const next=room();archiveModule?.sync();pmReleaseNotice();if(next===current){syncLauncherVisibility();return;}current=next;calLoad();checkLoad();pcRenderWidget();checkRenderSeparateWidget();calendarTab='memo';data=read(current);selected='';filter='';folderFilter='';viewMode='read';foldMoveId='';panelOpen=false;render();syncLauncherVisibility();}
 function render(){renderPanel();renderWidgets();checkRenderSeparateWidget();syncLauncherVisibility()}
-function renderPanel(){panel.hidden=!panelOpen||!current;if(!panelOpen)return;
+function renderPanel(){
+ if(panelOpen&&current&&calendarTab==='archive'){archiveModule.open();return;}
+ archiveModule?.leave();
+ panel.hidden=!panelOpen||!current;if(!panelOpen)return;
 if(!current){panel.innerHTML='<div class="pm-row space"><b>📒 Pocket Memo</b><button data-action="close">닫기</button></div><p>RP 채팅방에서 메모를 사용할 수 있어요.</p>';bindPanel();return}
 if(calendarTab==='calendar'){renderCalendar();return;}
  if(calendarTab==='checklist'){renderChecklist();return;}
 const visible=data.notes.filter(n=>(!folderFilter||n.folder===folderFilter)&&(n.title+' '+n.text+' '+n.tags.join(' ')).toLocaleLowerCase().includes(filter.toLocaleLowerCase())).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.updated-a.updated);
 const n=noteById(selected);
 panel.innerHTML=`<div class="pm-titlebar"><div class="pm-row space"><b class="pm-brand">🎀 포켓 메모</b><button data-action="close">닫기 ×</button></div><div class="pm-muted">나만의 작은 기록장 ♡ · 메모 ${data.notes.length}개 · 자동 저장</div><div class="pm-lace">✿ ୨୧ ✿ ୨୧ ✿</div></div>
-<div class="pc-switch"><button type="button" data-pc-tab="memo" class="active">💌 메모</button><button type="button" data-pc-tab="calendar">📅 달력</button><button type="button" data-pc-tab="checklist">☑️ 체크</button></div>
+${pmTabs('memo')}
 <div class="pm-row"><button data-action="new">＋ 새 메모 🌷</button><button data-action="folder">📁 폴더 추가</button><button data-action="export">⬇ 백업</button><button data-action="import">⬆ 복원</button></div>
 <div class="pm-grid"><input class="pm-input" id="pm-search" placeholder="🔎 메모·태그 검색" value="${esc(filter)}"><select class="pm-input" id="pm-folder-filter"><option value="">전체 폴더</option><option value="__none__" ${folderFilter==='__none__'?'selected':''}>미분류</option>${data.folders.map(f=>`<option value="${esc(f.id)}" ${folderFilter===f.id?'selected':''}>${esc(f.name)}</option>`).join('')}</select></div>
 <div class="pm-row">${data.folders.map(f=>`<button data-action="rename-folder" data-id="${esc(f.id)}" title="폴더 이름 수정">📁 ${esc(f.name)}</button>`).join('')}</div>
@@ -180,7 +186,7 @@ ${editorTab==='settings'?`<label class="pm-switch">📌 상단 고정 <input id=
 </div>`:''}
 <input id="pm-import-file" type="file" accept=".json,application/json" hidden>`;
 bindPanel();}
-function bindPanel(){panel.querySelectorAll('[data-pc-tab]').forEach(b=>b.onclick=()=>{calendarTab=b.dataset.pcTab;renderPanel()});panel.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{const a=b.dataset.action,id=b.dataset.id;if(a==='close'){panelOpen=false;renderPanel()}else if(a==='back'){viewMode='read';renderPanel()}else if(a==='edit'){viewMode='edit';editorTab='content';renderPanel()}else if(a==='move-folded'){foldMoveId=foldMoveId===selected?'':selected;render()}else if(a==='new'){const n=newNote();data.notes.unshift(n);selected=n.id;editorTab='content';viewMode='edit';persist();render()}else if(a==='select'){const wasOpen=selected===id&&viewMode==='read';const oldScroll=panel.scrollTop;selected=wasOpen?'':id;viewMode='read';renderPanel();panel.scrollTop=oldScroll}else if(a==='edit-note'){const oldScroll=panel.scrollTop;selected=id;viewMode='edit';editorTab='content';renderPanel();panel.scrollTop=oldScroll;const editor=$('.pm-editor',panel);if(editor)editor.scrollIntoView({block:'nearest',behavior:'instant'})}else if(a==='delete'){if(!confirm('이 메모를 삭제할까요?'))return;data.notes=data.notes.filter(n=>n.id!==id);selected='';persist();render()}else if(a==='folder'){const name=prompt('새 폴더 이름');if(!name?.trim())return;data.folders.push({id:uid(),name:name.trim()});persist();renderPanel()}else if(a==='rename-folder'){const f=data.folders.find(x=>x.id===id);if(!f)return;const name=prompt('폴더 이름 (빈칸 입력 시 삭제)',f.name);if(name===null)return;if(!name.trim()){if(!confirm('폴더를 삭제할까요? 메모는 미분류로 이동합니다.'))return;data.folders=data.folders.filter(x=>x.id!==id);data.notes.forEach(n=>{if(n.folder===id)n.folder=''});if(folderFilter===id)folderFilter='';}else f.name=name.trim();persist();renderPanel()}else if(a==='export')exportFile();else if(a==='import')$('#pm-import-file',panel).click()});
+function bindPanel(){panel.querySelectorAll('[data-pc-tab]').forEach(b=>b.onclick=()=>{calendarTab=b.dataset.pcTab;renderPanel();panel.scrollTop=0});panel.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{const a=b.dataset.action,id=b.dataset.id;if(a==='close'){panelOpen=false;renderPanel()}else if(a==='back'){viewMode='read';renderPanel()}else if(a==='edit'){viewMode='edit';editorTab='content';renderPanel()}else if(a==='move-folded'){foldMoveId=foldMoveId===selected?'':selected;render()}else if(a==='new'){const n=newNote();data.notes.unshift(n);selected=n.id;editorTab='content';viewMode='edit';persist();render()}else if(a==='select'){const wasOpen=selected===id&&viewMode==='read';const oldScroll=panel.scrollTop;selected=wasOpen?'':id;viewMode='read';renderPanel();panel.scrollTop=oldScroll}else if(a==='edit-note'){const oldScroll=panel.scrollTop;selected=id;viewMode='edit';editorTab='content';renderPanel();panel.scrollTop=oldScroll;const editor=$('.pm-editor',panel);if(editor)editor.scrollIntoView({block:'nearest',behavior:'instant'})}else if(a==='delete'){if(!confirm('이 메모를 삭제할까요?'))return;data.notes=data.notes.filter(n=>n.id!==id);selected='';persist();render()}else if(a==='folder'){const name=prompt('새 폴더 이름');if(!name?.trim())return;data.folders.push({id:uid(),name:name.trim()});persist();renderPanel()}else if(a==='rename-folder'){const f=data.folders.find(x=>x.id===id);if(!f)return;const name=prompt('폴더 이름 (빈칸 입력 시 삭제)',f.name);if(name===null)return;if(!name.trim()){if(!confirm('폴더를 삭제할까요? 메모는 미분류로 이동합니다.'))return;data.folders=data.folders.filter(x=>x.id!==id);data.notes.forEach(n=>{if(n.folder===id)n.folder=''});if(folderFilter===id)folderFilter='';}else f.name=name.trim();persist();renderPanel()}else if(a==='export')exportFile();else if(a==='import')$('#pm-import-file',panel).click()});
 panel.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{editorTab=b.dataset.tab;renderPanel()});
 const search=$('#pm-search',panel);if(search)search.oninput=e=>{filter=e.target.value;const pos=e.target.selectionStart;renderPanel();const next=$('#pm-search',panel);next.focus();next.setSelectionRange(pos,pos)};
 const ff=$('#pm-folder-filter',panel);if(ff)ff.onchange=e=>{folderFilter=e.target.value;renderPanel()};
@@ -464,7 +470,7 @@ function placeLauncher(c){if(launcherDrag)return;const next=launcherLayout(),v=l
  const p=clampLauncher(v.left+v.width-84,v.top+v.height*.42,v);setLauncherXY(p.x,p.y);
  const fixed=launcher.getBoundingClientRect();if(launcherRectFits(fixed,v)){launcherPosition={x:fixed.left,y:fixed.top};persistLauncherPosition(launcherPosition);}
 }
-function syncLauncherVisibility(){const c=chatComposer(),show=!!(room()&&current&&c&&!pmLauncherMenuOpen());if(show){if(launcher.style.display==='none')launcher.style.display='';placeLauncher(c);if(launcher.style.visibility==='hidden')launcher.style.visibility='';}else{if(launcherDrag){launcherDrag=null;suppressLauncherClick=true;}if(launcher.style.visibility!=='hidden')launcher.style.visibility='hidden';if(launcher.style.display!=='none')launcher.style.display='none';}}
+function syncLauncherVisibility(){const c=chatComposer(),show=!!(room()&&current&&c&&!pmLauncherMenuOpen());if(show){if(launcher.style.display==='none')launcher.style.display='';placeLauncher(c);if(launcher.style.visibility==='hidden')launcher.style.visibility='';}else{if(launcherDrag){launcherDrag=null;suppressLauncherClick=true;}if(launcher.style.visibility!=='hidden')launcher.style.visibility='hidden';if(launcher.style.display!=='none')launcher.style.display='none';}archiveModule?.reflect();}
 function launcherBegin(x,y,type,id){if(launcherDrag)return;const r=launcher.getBoundingClientRect();launcherDrag={x,y,left:r.left,top:r.top,type,id,moved:false};suppressLauncherClick=false;}
 function launcherMove(x,y){const a=launcherDrag;if(!a)return;const dx=x-a.x,dy=y-a.y;if(Math.abs(dx)+Math.abs(dy)>5)a.moved=true;if(a.moved){const p=clampLauncher(a.left+dx,a.top+dy,launcherVisibleBounds());setLauncherXY(p.x,p.y);}}
 function launcherFinish(){if(!launcherDrag)return;if(launcherDrag.moved){const r=launcher.getBoundingClientRect();launcherPosition={x:r.left,y:r.top};persistLauncherPosition(launcherPosition);suppressLauncherClick=true;}launcherDrag=null;}
@@ -483,7 +489,7 @@ launcher.addEventListener('click',e=>{
 document.addEventListener('focusin',syncLauncherVisibility,true);
 document.addEventListener('focusout',()=>setTimeout(syncLauncherVisibility,80),true);
 window.addEventListener('resize',()=>{syncLauncherVisibility();renderWidgets()},{passive:true});
-window.addEventListener('scroll',syncLauncherVisibility,{passive:true,capture:true});
+window.addEventListener('scroll',()=>{if(!archiveModule?.busy())syncLauncherVisibility()},{passive:true,capture:true});
 window.addEventListener('orientationchange',syncLauncherVisibility,{passive:true});
 window.visualViewport?.addEventListener('resize',syncLauncherVisibility,{passive:true});
 window.visualViewport?.addEventListener('scroll',syncLauncherVisibility,{passive:true});
@@ -519,14 +525,14 @@ if(calEditTab==='style')fields=pcDecorationFields(e);
 
 if(calEditTab==='settings')fields=`<div class="pc-setting-card"><label class="pc-setting-row">🔒 일정 수정 잠금 <input type="checkbox" data-pc-field="locked" ${e.locked?'checked':''}></label><label class="pc-setting-row">📌 일정 고정 <input type="checkbox" data-pc-field="pinned" ${e.pinned?'checked':''}></label><label class="pc-setting-row">👁️ 달력에서 일정 숨기기 <input type="checkbox" data-pc-field="hidden" ${e.hidden?'checked':''}></label><label class="pc-setting-row">📅 위젯에서 일정 숨기기 <input type="checkbox" data-pc-field="widgetHidden" ${e.widgetHidden?'checked':''}></label></div><div class="pm-muted">잠금 상태에서는 일정 수정이 제한돼요. 잠금 해제는 여기서 할 수 있어요.</div><div class="pc-setting-card"><b>🎀 달력 위젯 공통 설정</b><label class="pc-setting-row">📅 메모 위젯 안에 달력 탭 표시 <input type="checkbox" id="pc-widget-enabled" ${cal.settings.widgetInMemo?'checked':''}></label><label class="pc-setting-row">🪟 별도 달력 위젯도 표시 (선택) <input type="checkbox" id="pc-widget-independent" ${cal.settings.widgetSeparate?'checked':''}></label><label class="pc-setting-row">🎀 리본처럼 접힌 상태로 시작 <input type="checkbox" id="pc-widget-folded" ${cal.settings.widgetFolded?'checked':''}></label><label class="pc-setting-row">🔑 위젯 위치·크기 잠금 <input type="checkbox" id="pc-widget-poslocked" ${cal.settings.widgetPositionLocked?'checked':''}></label></div>`;
 return `<div class="pm-editor"><div class="pm-row space"><b>🎀 일정 편집</b><button data-pc-action="back">← 달력</button></div>${tab}${fields}<div class="pm-row"><button data-pc-action="save">💾 저장</button></div></div>`}
-function renderCalendar(){panel.innerHTML=`<div class="pm-titlebar"><div class="pm-row space"><b class="pm-brand">🎀 포켓 메모</b><button data-pc-action="close">닫기 ×</button></div><div class="pm-muted">나만의 작은 기록장 ♡ · 자동 저장</div><div class="pm-lace">✿ ୨୧ ✿ ୨୧ ✿</div></div><div class="pc-switch"><button data-pc-tab="memo">💌 메모</button><button class="active" data-pc-tab="calendar">📅 달력</button><button data-pc-tab="checklist">☑️ 체크</button></div><div class="pm-row space"><select class="pm-input" id="pc-timeline">${cal.timelines.map(t=>`<option value="${pcEsc(t.id)}" ${calTimeline===t.id?'selected':''}>${pcEsc(t.name)}</option>`).join('')}</select><button data-pc-action="timeline-add">＋ 시간선</button><button data-pc-action="timeline-rename">이름 변경</button></div>${pcTimelineChips()}${calEdit?pcEditor(cal.events.find(e=>e.id===calEdit)||{}):`<div class="pm-row space"><button data-pc-action="prev">‹ 이전</button><b>${pcEsc(calMonth)} </b><button data-pc-action="next">다음 ›</button></div>${pcCalendarBody()}<div class="pm-row space"><b>📅 ${pcEsc(calDate)}</b><button data-pc-action="new">＋ 새 일정</button></div><div class="pm-grid"><input class="pm-input" id="pc-filter" placeholder="🔎 일정·태그 검색" value="${pcEsc(calFilter)}"><select class="pm-input" id="pc-view"><option value="day" ${cal.settings.view!=='list'?'selected':''}>선택 날짜</option><option value="list" ${cal.settings.view==='list'?'selected':''}>시간선 전체 목록</option></select></div>${(cal.settings.view==='list'?pcEvents():pcDateEvents(calDate)).filter(e=>(e.title+' '+e.text+' '+(e.tags||[]).join(' ')).toLowerCase().includes(calFilter.toLowerCase())).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||(a.date||'').localeCompare(b.date||'')||(a.time||'').localeCompare(b.time||'')).map(pcEventCard).join('')||'<p class="pm-muted">등록된 일정이 없어요. (미기록)</p>'}<div class="pm-row"><button data-pc-action="compare">🔀 같은 날짜 비교</button><label class="pc-widget-toggle"><input type="checkbox" id="pc-widget-enabled" ${cal.settings.widgetShown?'checked':''}> 📅 메모 위젯 안에 달력 탭 표시</label><label class="pc-widget-toggle"><input type="checkbox" id="pc-widget-independent" ${cal.settings.widgetSeparate?'checked':''}> 별도 달력 위젯도 표시</label><button data-pc-action="backup">⬇ 달력 백업</button><button data-pc-action="restore">⬆ 달력 복원</button></div><div class="pm-row"><label class="pm-label">시작 요일 <select id="pc-weekstart" class="pm-input"><option value="0" ${!cal.settings.weekStart?'selected':''}>일요일</option><option value="1" ${cal.settings.weekStart===1?'selected':''}>월요일</option></select></label></div>`}<input type="file" id="pc-import" accept=".json,application/json" hidden>`;bindCalendar()}
+function renderCalendar(){panel.innerHTML=`<div class="pm-titlebar"><div class="pm-row space"><b class="pm-brand">🎀 포켓 메모</b><button data-pc-action="close">닫기 ×</button></div><div class="pm-muted">나만의 작은 기록장 ♡ · 자동 저장</div><div class="pm-lace">✿ ୨୧ ✿ ୨୧ ✿</div></div>${pmTabs('calendar')}<div class="pm-row space"><select class="pm-input" id="pc-timeline">${cal.timelines.map(t=>`<option value="${pcEsc(t.id)}" ${calTimeline===t.id?'selected':''}>${pcEsc(t.name)}</option>`).join('')}</select><button data-pc-action="timeline-add">＋ 시간선</button><button data-pc-action="timeline-rename">이름 변경</button></div>${pcTimelineChips()}${calEdit?pcEditor(cal.events.find(e=>e.id===calEdit)||{}):`<div class="pm-row space"><button data-pc-action="prev">‹ 이전</button><b>${pcEsc(calMonth)} </b><button data-pc-action="next">다음 ›</button></div>${pcCalendarBody()}<div class="pm-row space"><b>📅 ${pcEsc(calDate)}</b><button data-pc-action="new">＋ 새 일정</button></div><div class="pm-grid"><input class="pm-input" id="pc-filter" placeholder="🔎 일정·태그 검색" value="${pcEsc(calFilter)}"><select class="pm-input" id="pc-view"><option value="day" ${cal.settings.view!=='list'?'selected':''}>선택 날짜</option><option value="list" ${cal.settings.view==='list'?'selected':''}>시간선 전체 목록</option></select></div>${(cal.settings.view==='list'?pcEvents():pcDateEvents(calDate)).filter(e=>(e.title+' '+e.text+' '+(e.tags||[]).join(' ')).toLowerCase().includes(calFilter.toLowerCase())).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||(a.date||'').localeCompare(b.date||'')||(a.time||'').localeCompare(b.time||'')).map(pcEventCard).join('')||'<p class="pm-muted">등록된 일정이 없어요. (미기록)</p>'}<div class="pm-row"><button data-pc-action="compare">🔀 같은 날짜 비교</button><label class="pc-widget-toggle"><input type="checkbox" id="pc-widget-enabled" ${cal.settings.widgetShown?'checked':''}> 📅 메모 위젯 안에 달력 탭 표시</label><label class="pc-widget-toggle"><input type="checkbox" id="pc-widget-independent" ${cal.settings.widgetSeparate?'checked':''}> 별도 달력 위젯도 표시</label><button data-pc-action="backup">⬇ 달력 백업</button><button data-pc-action="restore">⬆ 달력 복원</button></div><div class="pm-row"><label class="pm-label">시작 요일 <select id="pc-weekstart" class="pm-input"><option value="0" ${!cal.settings.weekStart?'selected':''}>일요일</option><option value="1" ${cal.settings.weekStart===1?'selected':''}>월요일</option></select></label></div>`}<input type="file" id="pc-import" accept=".json,application/json" hidden>`;bindCalendar()}
 function pcNew(){return {id:uid(),timeline:calTimeline,title:'',date:calDate,time:'',text:'',category:'',tags:[],emoji:'💌',status:'planned',style:{bg:'#fff8fe',fg:'#34264a',fontSize:14,opacity:100,radius:12},locked:false,pinned:false}}
 function pcExport(){const backup={format:'pocket-story-calendar-backup',version:2,roomId:current,exportedAt:new Date().toISOString(),data:cal};const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='PocketStoryCalendar-'+current.slice(0,20)+'-'+pcToday()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 function pcCompare(){const msg=cal.timelines.map(t=>{const ev=cal.events.filter(e=>e.timeline===t.id&&e.date===calDate);return t.name+'\n'+(ev.length?ev.map(e=>'• '+(e.title||'제목 없음')+' ['+(pcStatus[e.status]||'미정')+']').join('\n'):'미기록')}).join('\n\n');alert(calDate+' 시간선 비교\n\n'+msg)}
 function bindCalendar(){
  panel.querySelectorAll('[data-pc-open-check]').forEach(b=>b.onclick=()=>pcOpenChecklist(checklist.lists.find(l=>l.id===b.dataset.pcOpenCheck)));
  panel.querySelectorAll('[data-pc-new-check]').forEach(b=>b.onclick=()=>{const e=cal.events.find(x=>x.id===b.dataset.pcNewCheck);if(!e)return;const title=prompt('연결할 새 체크리스트 이름',e.title||'새 체크리스트');if(!title?.trim())return;const l={id:uid(),title:title.trim(),emoji:'☑️',timeline:e.timeline,eventId:e.id,items:[],formats:checkFmtDefaults()};checklist.lists.push(l);if(!checkSave()){checklist.lists=checklist.lists.filter(x=>x.id!==l.id);return;}pcOpenChecklist(l);});
- panel.querySelectorAll('[data-pc-tab]').forEach(b=>b.onclick=()=>{calendarTab=b.dataset.pcTab;renderPanel()});panel.querySelectorAll('[data-pc-timeline]').forEach(b=>b.onclick=()=>{calTimeline=b.dataset.pcTimeline;renderPanel();pcRenderWidget()});panel.querySelectorAll('[data-pc-emoji]').forEach(b=>b.onclick=()=>{const e=cal.events.find(x=>x.id===calEdit);if(!e||e.locked)return;e.emoji=b.dataset.pcEmoji;calSave();renderPanel()});panel.querySelectorAll('[data-pc-day]').forEach(b=>b.onclick=()=>{calDate=b.dataset.pcDay;renderPanel()});panel.querySelectorAll('[data-pc-edit]').forEach(b=>b.onclick=()=>{calEdit=b.dataset.pcEdit;calEditTab='content';renderPanel()});panel.querySelectorAll('[data-pc-copy]').forEach(b=>b.onclick=()=>{const e=cal.events.find(x=>x.id===b.dataset.pcCopy);if(!e)return;cal.events.push({...JSON.parse(JSON.stringify(e)),id:uid(),title:e.title+' (복사)',locked:false});calSave();renderPanel()});panel.querySelectorAll('[data-pc-delete]').forEach(b=>b.onclick=()=>{const e=cal.events.find(x=>x.id===b.dataset.pcDelete);if(!e||!confirm('이 일정을 삭제할까요?'))return;cal.events=cal.events.filter(x=>x.id!==e.id);calSave();renderPanel()});panel.querySelectorAll('[data-pc-etab]').forEach(b=>b.onclick=()=>{calEditTab=b.dataset.pcEtab;renderPanel()});panel.querySelectorAll('[data-pc-field]').forEach(el=>{el.onchange=()=>{const e=cal.events.find(x=>x.id===calEdit);if(!e)return;const f=el.dataset.pcField;if(e.locked&&f!=='locked')return;if(f==='tags')e.tags=el.value.split(',').map(x=>x.trim()).filter(Boolean);else if(['locked','pinned','hidden','widgetHidden'].includes(f))e[f]=el.checked;else e[f]=el.value;calSave();pcRenderWidget()}});panel.querySelectorAll('[data-pc-fmt]').forEach(el=>el.onchange=()=>{const e=cal.events.find(x=>x.id===calEdit);if(!e||e.locked)return;e.style=e.style||{};e.style.formats=e.style.formats||{};const k=el.dataset.pcFmt;const f=e.style.formats[k]||(e.style.formats[k]={highlight:k==='==',bold:k==='**',underline:false,color:k==='=='?'#FFE878':'#D9C5FF'});f[el.dataset.pcFmtKey]=el.checked;calSave();renderPanel()});panel.querySelectorAll('[data-pc-fmt-color],[data-pc-fmt-custom]').forEach(el=>{const fn=()=>{const e=cal.events.find(x=>x.id===calEdit);if(!e||e.locked)return;e.style=e.style||{};e.style.formats=e.style.formats||{};const k=el.dataset.pcFmtColor||el.dataset.pcFmtCustom;const f=e.style.formats[k]||(e.style.formats[k]={highlight:k==='==',bold:k==='**',underline:false});f.color=el.dataset.pcColor||el.value;calSave();renderPanel()};el.addEventListener('click',()=>{if(el.dataset.pcFmtColor)fn()});if(el.dataset.pcFmtCustom)el.addEventListener('change',fn)});panel.querySelectorAll('[data-pc-style]').forEach(el=>el.onchange=()=>{const e=cal.events.find(x=>x.id===calEdit);if(!e||e.locked)return;e.style=e.style||{};e.style[el.dataset.pcStyle]=el.value;calSave();renderPanel()});panel.querySelectorAll('[data-pc-action]').forEach(b=>b.onclick=()=>{const a=b.dataset.pcAction;if(a==='close'){panelOpen=false;renderPanel()}else if(a==='back'){calEdit='';renderPanel()}else if(a==='save'){calEdit='';calSave();renderPanel()}else if(a==='new'){const e=pcNew();cal.events.push(e);calEdit=e.id;calEditTab='content';calSave();renderPanel()}else if(a==='prev'||a==='next'){const [y,m]=calMonth.split('-').map(Number);const d=new Date(y,m-1+(a==='next'?1:-1),1);calMonth=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');calDate=calMonth+'-01';renderPanel()}else if(a==='timeline-add'){const name=prompt('새 시간선 이름 (예: 1차 회귀)');if(!name?.trim())return;const t={id:uid(),name:name.trim()};cal.timelines.push(t);calTimeline=t.id;calSave();pcRenderWidget();renderPanel()}else if(a==='timeline-rename'){const t=cal.timelines.find(x=>x.id===calTimeline);if(!t)return;const name=prompt('시간선 이름 변경',t.name);if(!name?.trim())return;t.name=name.trim();calSave();renderPanel()}else if(a==='phrase-add'){const e=cal.events.find(x=>x.id===calEdit);const phrase=panel.querySelector('#pc-mark-phrase')?.value.trim();const kind=panel.querySelector('#pc-mark-kind')?.value||'==';if(!e||e.locked||!phrase)return;const body=e.text||'';if(!body.includes(phrase)){alert('상세 내용에 해당 문구가 없습니다.');return}e.text=body.split(phrase).join(kind+phrase+kind);calSave();renderPanel()}else if(a==='emoji-add'){const v=panel.querySelector('#pc-custom-emoji')?.value.trim();if(!v)return;cal.settings.customEmojis=cal.settings.customEmojis||[];if(!cal.settings.customEmojis.includes(v))cal.settings.customEmojis.push(v);const e=cal.events.find(x=>x.id===calEdit);if(e&&!e.locked)e.emoji=v;calSave();renderPanel()}else if(a==='widget'){cal.settings.widgetShown=!cal.settings.widgetShown;calSave();renderWidgets();pcRenderWidget();renderPanel()}else if(a==='compare')pcCompare();else if(a==='backup')pcExport();else if(a==='restore')panel.querySelector('#pc-import').click()});const sel=panel.querySelector('#pc-timeline');if(sel)sel.onchange=()=>{calTimeline=sel.value;renderPanel()};const view=panel.querySelector('#pc-view');if(view)view.onchange=()=>{cal.settings.view=view.value;calSave();renderPanel()};const start=panel.querySelector('#pc-weekstart');if(start)start.onchange=()=>{cal.settings.weekStart=Number(start.value);calSave();renderPanel()};const f=panel.querySelector('#pc-filter');if(f)f.onchange=()=>{calFilter=f.value;renderPanel()};const foldInput=panel.querySelector('#pc-widget-folded');if(foldInput)foldInput.onchange=()=>{cal.settings.widgetFolded=foldInput.checked;calSave();pcRenderWidget()};const lockInput=panel.querySelector('#pc-widget-poslocked');if(lockInput)lockInput.onchange=()=>{cal.settings.widgetPositionLocked=lockInput.checked;calSave();pcRenderWidget()};const wEnabled=panel.querySelector('#pc-widget-enabled');if(wEnabled)wEnabled.onchange=()=>{cal.settings.widgetInMemo=wEnabled.checked;cal.settings.widgetShown=!!(cal.settings.widgetInMemo||cal.settings.widgetSeparate);calSave();renderWidgets();pcRenderWidget();renderPanel()};const wIndependent=panel.querySelector('#pc-widget-independent');if(wIndependent)wIndependent.onchange=()=>{cal.settings.widgetSeparate=wIndependent.checked;cal.settings.widgetShown=!!(cal.settings.widgetInMemo||cal.settings.widgetSeparate);calSave();renderWidgets();pcRenderWidget();renderPanel()};const imp=panel.querySelector('#pc-import');if(imp)imp.onchange=async()=>{const file=imp.files?.[0];if(!file)return;try{const x=JSON.parse(await file.text());if(x.format!=='pocket-story-calendar-backup'||!Array.isArray(x.data?.events)||!Array.isArray(x.data?.timelines))throw Error('달력 백업 파일이 아닙니다');if(x.roomId!==current&&!confirm('다른 채팅방에서 만든 백업입니다. 현재 방에 복원할까요?'))return;if(!confirm('현재 방의 달력 데이터를 백업 내용으로 교체합니다. 계속할까요?'))return;cal=x.data;calTimeline=cal.timelines[0]?.id||'original';calSave();renderPanel()}catch(e){alert('복원 실패: '+e.message)}}}
+ panel.querySelectorAll('[data-pc-tab]').forEach(b=>b.onclick=()=>{calendarTab=b.dataset.pcTab;renderPanel();panel.scrollTop=0});panel.querySelectorAll('[data-pc-timeline]').forEach(b=>b.onclick=()=>{calTimeline=b.dataset.pcTimeline;renderPanel();pcRenderWidget()});panel.querySelectorAll('[data-pc-emoji]').forEach(b=>b.onclick=()=>{const e=cal.events.find(x=>x.id===calEdit);if(!e||e.locked)return;e.emoji=b.dataset.pcEmoji;calSave();renderPanel()});panel.querySelectorAll('[data-pc-day]').forEach(b=>b.onclick=()=>{calDate=b.dataset.pcDay;renderPanel()});panel.querySelectorAll('[data-pc-edit]').forEach(b=>b.onclick=()=>{calEdit=b.dataset.pcEdit;calEditTab='content';renderPanel()});panel.querySelectorAll('[data-pc-copy]').forEach(b=>b.onclick=()=>{const e=cal.events.find(x=>x.id===b.dataset.pcCopy);if(!e)return;cal.events.push({...JSON.parse(JSON.stringify(e)),id:uid(),title:e.title+' (복사)',locked:false});calSave();renderPanel()});panel.querySelectorAll('[data-pc-delete]').forEach(b=>b.onclick=()=>{const e=cal.events.find(x=>x.id===b.dataset.pcDelete);if(!e||!confirm('이 일정을 삭제할까요?'))return;cal.events=cal.events.filter(x=>x.id!==e.id);calSave();renderPanel()});panel.querySelectorAll('[data-pc-etab]').forEach(b=>b.onclick=()=>{calEditTab=b.dataset.pcEtab;renderPanel()});panel.querySelectorAll('[data-pc-field]').forEach(el=>{el.onchange=()=>{const e=cal.events.find(x=>x.id===calEdit);if(!e)return;const f=el.dataset.pcField;if(e.locked&&f!=='locked')return;if(f==='tags')e.tags=el.value.split(',').map(x=>x.trim()).filter(Boolean);else if(['locked','pinned','hidden','widgetHidden'].includes(f))e[f]=el.checked;else e[f]=el.value;calSave();pcRenderWidget()}});panel.querySelectorAll('[data-pc-fmt]').forEach(el=>el.onchange=()=>{const e=cal.events.find(x=>x.id===calEdit);if(!e||e.locked)return;e.style=e.style||{};e.style.formats=e.style.formats||{};const k=el.dataset.pcFmt;const f=e.style.formats[k]||(e.style.formats[k]={highlight:k==='==',bold:k==='**',underline:false,color:k==='=='?'#FFE878':'#D9C5FF'});f[el.dataset.pcFmtKey]=el.checked;calSave();renderPanel()});panel.querySelectorAll('[data-pc-fmt-color],[data-pc-fmt-custom]').forEach(el=>{const fn=()=>{const e=cal.events.find(x=>x.id===calEdit);if(!e||e.locked)return;e.style=e.style||{};e.style.formats=e.style.formats||{};const k=el.dataset.pcFmtColor||el.dataset.pcFmtCustom;const f=e.style.formats[k]||(e.style.formats[k]={highlight:k==='==',bold:k==='**',underline:false});f.color=el.dataset.pcColor||el.value;calSave();renderPanel()};el.addEventListener('click',()=>{if(el.dataset.pcFmtColor)fn()});if(el.dataset.pcFmtCustom)el.addEventListener('change',fn)});panel.querySelectorAll('[data-pc-style]').forEach(el=>el.onchange=()=>{const e=cal.events.find(x=>x.id===calEdit);if(!e||e.locked)return;e.style=e.style||{};e.style[el.dataset.pcStyle]=el.value;calSave();renderPanel()});panel.querySelectorAll('[data-pc-action]').forEach(b=>b.onclick=()=>{const a=b.dataset.pcAction;if(a==='close'){panelOpen=false;renderPanel()}else if(a==='back'){calEdit='';renderPanel()}else if(a==='save'){calEdit='';calSave();renderPanel()}else if(a==='new'){const e=pcNew();cal.events.push(e);calEdit=e.id;calEditTab='content';calSave();renderPanel()}else if(a==='prev'||a==='next'){const [y,m]=calMonth.split('-').map(Number);const d=new Date(y,m-1+(a==='next'?1:-1),1);calMonth=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');calDate=calMonth+'-01';renderPanel()}else if(a==='timeline-add'){const name=prompt('새 시간선 이름 (예: 1차 회귀)');if(!name?.trim())return;const t={id:uid(),name:name.trim()};cal.timelines.push(t);calTimeline=t.id;calSave();pcRenderWidget();renderPanel()}else if(a==='timeline-rename'){const t=cal.timelines.find(x=>x.id===calTimeline);if(!t)return;const name=prompt('시간선 이름 변경',t.name);if(!name?.trim())return;t.name=name.trim();calSave();renderPanel()}else if(a==='phrase-add'){const e=cal.events.find(x=>x.id===calEdit);const phrase=panel.querySelector('#pc-mark-phrase')?.value.trim();const kind=panel.querySelector('#pc-mark-kind')?.value||'==';if(!e||e.locked||!phrase)return;const body=e.text||'';if(!body.includes(phrase)){alert('상세 내용에 해당 문구가 없습니다.');return}e.text=body.split(phrase).join(kind+phrase+kind);calSave();renderPanel()}else if(a==='emoji-add'){const v=panel.querySelector('#pc-custom-emoji')?.value.trim();if(!v)return;cal.settings.customEmojis=cal.settings.customEmojis||[];if(!cal.settings.customEmojis.includes(v))cal.settings.customEmojis.push(v);const e=cal.events.find(x=>x.id===calEdit);if(e&&!e.locked)e.emoji=v;calSave();renderPanel()}else if(a==='widget'){cal.settings.widgetShown=!cal.settings.widgetShown;calSave();renderWidgets();pcRenderWidget();renderPanel()}else if(a==='compare')pcCompare();else if(a==='backup')pcExport();else if(a==='restore')panel.querySelector('#pc-import').click()});const sel=panel.querySelector('#pc-timeline');if(sel)sel.onchange=()=>{calTimeline=sel.value;renderPanel()};const view=panel.querySelector('#pc-view');if(view)view.onchange=()=>{cal.settings.view=view.value;calSave();renderPanel()};const start=panel.querySelector('#pc-weekstart');if(start)start.onchange=()=>{cal.settings.weekStart=Number(start.value);calSave();renderPanel()};const f=panel.querySelector('#pc-filter');if(f)f.onchange=()=>{calFilter=f.value;renderPanel()};const foldInput=panel.querySelector('#pc-widget-folded');if(foldInput)foldInput.onchange=()=>{cal.settings.widgetFolded=foldInput.checked;calSave();pcRenderWidget()};const lockInput=panel.querySelector('#pc-widget-poslocked');if(lockInput)lockInput.onchange=()=>{cal.settings.widgetPositionLocked=lockInput.checked;calSave();pcRenderWidget()};const wEnabled=panel.querySelector('#pc-widget-enabled');if(wEnabled)wEnabled.onchange=()=>{cal.settings.widgetInMemo=wEnabled.checked;cal.settings.widgetShown=!!(cal.settings.widgetInMemo||cal.settings.widgetSeparate);calSave();renderWidgets();pcRenderWidget();renderPanel()};const wIndependent=panel.querySelector('#pc-widget-independent');if(wIndependent)wIndependent.onchange=()=>{cal.settings.widgetSeparate=wIndependent.checked;cal.settings.widgetShown=!!(cal.settings.widgetInMemo||cal.settings.widgetSeparate);calSave();renderWidgets();pcRenderWidget();renderPanel()};const imp=panel.querySelector('#pc-import');if(imp)imp.onchange=async()=>{const file=imp.files?.[0];if(!file)return;try{const x=JSON.parse(await file.text());if(x.format!=='pocket-story-calendar-backup'||!Array.isArray(x.data?.events)||!Array.isArray(x.data?.timelines))throw Error('달력 백업 파일이 아닙니다');if(x.roomId!==current&&!confirm('다른 채팅방에서 만든 백업입니다. 현재 방에 복원할까요?'))return;if(!confirm('현재 방의 달력 데이터를 백업 내용으로 교체합니다. 계속할까요?'))return;cal=x.data;calTimeline=cal.timelines[0]?.id||'original';calSave();renderPanel()}catch(e){alert('복원 실패: '+e.message)}}}
 
 // Checklist: room-local, with independent or event-linked lists.
 function pmCheckLists(){return checklist.lists.filter(x=>x.timeline===checklistTimeline)}
@@ -604,7 +610,7 @@ function pmBindChecklist(host,widget=false){
  const file=host.querySelector('[data-check-import]');if(file)file.onchange=async()=>{const f=file.files?.[0];if(!f)return;try{const v=JSON.parse(await f.text());if(v.format!=='pocket-checklist-backup'||!Array.isArray(v.data?.lists))throw Error('형식 오류');if(!confirm('현재 체크리스트를 백업 파일 내용으로 교체할까요? 먼저 현재 목록을 백업해 주세요.'))return;checklist=v.data;checklistSelected='';checkSave();repaint()}catch(e){alert('올바른 체크리스트 백업 파일이 아니에요.')}};
  for(const [selector,action] of [['[data-check-new-input]','add-item'],['[data-check-new-title]','save-new'],['[data-check-edit-value]','save-item'],['[data-check-title-value]','save-title']]){const el=host.querySelector(selector);if(el)el.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();host.querySelector('[data-check-action="'+action+'"]')?.click()}}}
 }
-function renderChecklist(){panel.innerHTML=`<div class="pm-titlebar"><div class="pm-row space"><b class="pm-brand">🎀 포켓 메모</b><button type="button" data-check-close>닫기 ×</button></div><div class="pm-muted">나만의 작은 기록장 ♡ · 자동 저장</div></div><div class="pc-switch"><button type="button" data-pc-tab="memo">💌 메모</button><button type="button" data-pc-tab="calendar">📅 달력</button><button type="button" class="active" data-pc-tab="checklist">☑️ 체크</button></div>${pmChecklistHtml(false)}`;panel.querySelector('[data-check-close]').onclick=()=>{panelOpen=false;renderPanel()};panel.querySelectorAll('[data-pc-tab]').forEach(b=>b.onclick=()=>{calendarTab=b.dataset.pcTab;renderPanel()});pmBindChecklist(panel,false)}
+function renderChecklist(){panel.innerHTML=`<div class="pm-titlebar"><div class="pm-row space"><b class="pm-brand">🎀 포켓 메모</b><button type="button" data-check-close>닫기 ×</button></div><div class="pm-muted">나만의 작은 기록장 ♡ · 자동 저장</div></div>${pmTabs('checklist')}${pmChecklistHtml(false)}`;panel.querySelector('[data-check-close]').onclick=()=>{panelOpen=false;renderPanel()};panel.querySelectorAll('[data-pc-tab]').forEach(b=>b.onclick=()=>{calendarTab=b.dataset.pcTab;renderPanel();panel.scrollTop=0});pmBindChecklist(panel,false)}
 function checkRenderSeparateWidget(){let el=document.getElementById('pm-check-separate');if(!current||!checklist.settings?.separate){el?.remove();return}if(!el){el=document.createElement('section');el.id='pm-check-separate';document.body.appendChild(el)}const folded=!!checklist.settings.folded;el.className='pm-check-separate-widget';el.style.cssText='position:fixed;left:'+(checklist.settings.x??24)+'px;top:'+(checklist.settings.y??160)+'px;width:'+(folded?'48px':(checklist.settings.width??300)+'px')+';height:'+(folded?'48px':(checklist.settings.height??350)+'px')+';z-index:2147483002;background:#fffafd;border:1px solid #d8c3ed;border-radius:15px;box-shadow:0 6px 25px #0003;overflow:auto;padding:10px;';el.innerHTML=folded?'<button type="button" data-check-unfold>☑️</button>':'<div class="pm-row space"><b>☑️ 체크리스트</b><button type="button" data-check-fold>🎀 접기</button></div><div data-check-separate-body>'+pmChecklistHtml(true)+'</div><div data-check-resize style="height:14px;cursor:nwse-resize;text-align:right">◢</div>';
  const fold=el.querySelector('[data-check-fold],[data-check-unfold]');if(fold)fold.onclick=()=>{checklist.settings.folded=!folded;checkSave();checkRenderSeparateWidget()};const body=el.querySelector('[data-check-separate-body]');if(body)pmBindChecklist(body,true);
  if(!checklist.settings.positionLocked){const head=el.querySelector('b');if(head){head.style.cursor='move';head.onpointerdown=e=>{if(e.button!==0)return;const x=e.clientX,y=e.clientY,l=el.offsetLeft,t=el.offsetTop;head.setPointerCapture(e.pointerId);head.onpointermove=ev=>{el.style.left=Math.max(0,l+ev.clientX-x)+'px';el.style.top=Math.max(0,t+ev.clientY-y)+'px'};head.onpointerup=()=>{head.onpointermove=null;checklist.settings.x=el.offsetLeft;checklist.settings.y=el.offsetTop;checkSave()}}}const grip=el.querySelector('[data-check-resize]');if(grip)grip.onpointerdown=e=>{const x=e.clientX,y=e.clientY,w=el.offsetWidth,h=el.offsetHeight;grip.setPointerCapture(e.pointerId);grip.onpointermove=ev=>{el.style.width=Math.max(220,w+ev.clientX-x)+'px';el.style.height=Math.max(180,h+ev.clientY-y)+'px'};grip.onpointerup=()=>{grip.onpointermove=null;checklist.settings.width=el.offsetWidth;checklist.settings.height=el.offsetHeight;checkSave()}}}
@@ -670,7 +676,7 @@ const pcCss=document.createElement('style');pcCss.textContent=`#pm-panel .pc-swi
 
 
 /* Pocket Memo 2.0 visual shell. Original memo/calendar/checklist logic and keys remain intact. */
-const pm2Version='2.0.9';
+const pm2Version='2.1.0';
 const pm2Css=document.createElement('style');
 pm2Css.textContent=`
 #pm-panel{--p2-bg:#211e2d;--p2-surface:#2b2739;--p2-card:#332e43;--p2-line:#49415a;--p2-text:#f4effb;--p2-muted:#b4a9c5;--p2-accent:#9c7cc7;top:4vh!important;right:4vw!important;left:auto!important;bottom:auto!important;width:min(900px,92vw)!important;height:min(790px,92dvh);max-height:92dvh!important;min-width:min(350px,90vw);min-height:300px;resize:both;overflow:auto!important;padding:18px!important;background:var(--p2-bg)!important;color:var(--p2-text)!important;border:1px solid #5b4c74!important;border-radius:20px!important;box-shadow:0 24px 80px #0009!important;scrollbar-color:#67547d transparent}
@@ -735,6 +741,16 @@ pm2Css.textContent+=`
 #pm-panel .pm2-update-desc{font-size:11px;color:#bfb1d2}
 #pm-panel .pm2-update-link{display:block;text-align:center;width:100%;box-sizing:border-box;padding:9px 10px;border-radius:8px;border:1px solid #8f73b6;background:#49365f;color:#f1e6ff;text-decoration:none;font-size:12px;font-weight:650}
 #pm-panel .pm2-update-link:hover{background:#62477e}
+
+#pm-panel .pc-switch button{min-width:0!important;white-space:nowrap;padding-inline:2px!important}
+#pm-panel .pc-switch{flex-wrap:nowrap!important}
+@media(max-width:385px){#pm-panel .pc-switch button{font-size:12px!important}}
+@media(max-width:345px){#pm-panel .pc-switch button span{display:none}}
+#pm-panel .pm-book-top{position:sticky;top:-18px;background:#211e2d;z-index:15;margin:-18px -18px 12px;padding:0 18px 9px}
+#pm-panel .pm-book-top .pm-titlebar{position:static;margin:0 -18px 9px!important}
+#pm-panel .pm-book-top .pc-switch{position:static;margin:0!important}
+@media(max-width:650px){#pm-panel .pm-book-top{top:-12px;margin:-12px -12px 8px;padding:0 12px 8px}#pm-panel .pm-book-top .pm-titlebar{margin:0 -12px 8px!important}}
+#pm-panel #pm-archive{display:block;min-width:0}
 `;document.head.appendChild(pm2Css);
 const pm2BadgeCss=document.createElement('style');pm2BadgeCss.textContent='#pm-launch.pm2-has-update::after{content:"";position:absolute;top:0;right:0;width:8px;height:8px;border-radius:50%;background:#d5a3ff;box-shadow:0 0 0 1px #352c42;pointer-events:none;}';document.head.appendChild(pm2BadgeCss);
 const pm2UpdateUrl='https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js';
@@ -745,7 +761,7 @@ const pm2ParseVersion=v=>{const m=String(v||'').match(/^v?(\d+(?:\.\d+)*)(?:-([a
 function pm2Compare(a,b){const A=pm2ParseVersion(a),B=pm2ParseVersion(b);if(!A||!B)return 0;for(let i=0;i<Math.max(A.nums.length,B.nums.length);i++){const d=(A.nums[i]||0)-(B.nums[i]||0);if(d)return d}if(!A.pre&&B.pre)return 1;if(A.pre&&!B.pre)return -1;if(A.pre!==B.pre){const ranks={alpha:1,beta:2,rc:3};return (ranks[A.pre]||0)-(ranks[B.pre]||0)}return A.preNum-B.preNum}
 const pm2SafeText=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function pm2HasUpdate(){return pm2CheckState==='ok'&&pm2Latest&&pm2Compare(pm2Latest,pm2Version)>0}
-function pm2Status(){if(pm2CheckState==='checking')return '<span class="pm2-status unknown">업데이트 확인 중</span>';if(pm2CheckState==='failed')return '<span class="pm2-status unknown">업데이트 확인 불가</span>';if(pm2HasUpdate())return '<button type="button" class="pm2-status needs-update" data-pm2-update-toggle aria-expanded="false" title="새 버전 정보 보기">✧ 새 버전 v'+pm2SafeText(pm2Latest)+'</button>';if(pm2Compare(pm2Latest,pm2Version)<0)return '<span class="pm2-status unknown">배포 버전 v'+pm2SafeText(pm2Latest)+'</span>';return '<span class="pm2-status">✓ 최신 버전</span>'}
+function pm2Status(){if(pm2CheckState==='failed')return '<span class="pm2-status unknown">버전 확인 불가</span>';if(pm2CheckState==='checking')return '<span class="pm2-status unknown">업데이트 확인 중</span>';if(pm2HasUpdate())return '<button type="button" class="pm2-status needs-update" data-pm2-update-toggle aria-expanded="false" title="새 버전 정보 보기">✧ 새 버전 v'+pm2SafeText(pm2Latest)+'</button>';if(pm2Compare(pm2Latest,pm2Version)<0)return '<span class="pm2-status unknown">배포 버전 v'+pm2SafeText(pm2Latest)+'</span>';return '<span class="pm2-status">✓ 최신 버전</span>'}
 function pm2RefreshLauncher(){
  const available=!!pm2HasUpdate();
  // Keep the dock's selector stable and avoid emitting redundant mutation notifications.
@@ -797,7 +813,1465 @@ document.addEventListener('visibilitychange',pm2CheckOnReturn);
 new MutationObserver(()=>{if(!panel.hidden)pm2CheckOnReturn()}).observe(panel,{attributes:true,attributeFilter:['hidden']});
 setInterval(()=>{if(!document.hidden)pm2CheckUpdates()},60000);
 
-data=read(current);calLoad();checkLoad();render();pcRenderWidget();checkRenderSeparateWidget();
-pm2Decorate();pm2RestoreColorControls();pm2CheckUpdates();setInterval(changeRoom,250);window.addEventListener('popstate',changeRoom);window.addEventListener('hashchange',changeRoom);
-})();
+// The panel owns tabs and the title bar. Archive owns its room data,
+// shadow UI and navigation. Only overlays leave the panel while picking.
+function pmTabs(active){
+ return '<div class="pc-switch">'+[['memo','💌','메모'],['calendar','📅','달력'],['checklist','☑️','체크'],['archive','🔖','북마크']].map(([tab,icon,title])=>
+  '<button type="button" data-pc-tab="'+tab+'" aria-pressed="'+(active===tab)+'"'+(active===tab?' class="active"':'')+'><span aria-hidden="true">'+icon+'</span> '+title+'</button>').join('')+'</div>';
+}
+function mountArchive(node){
+ if(!current||current!==room())return;
+ panelOpen=true;calendarTab='archive';panel.hidden=false;
+ if(node.parentNode===panel)return;
+ panel.innerHTML='<div class="pm-book-top"><div class="pm-titlebar"><div class="pm-row space"><b class="pm-brand">Pocket Memo</b><button type="button" data-action="close" aria-label="닫기">닫기 ×</button></div></div>'+pmTabs('archive')+'</div>';
+ panel.querySelector('[data-action="close"]').onclick=()=>{panelOpen=false;renderPanel()};
+ panel.querySelectorAll('[data-pc-tab]').forEach(b=>b.onclick=()=>{
+   if(b.dataset.pcTab==='archive')return;
+   calendarTab=b.dataset.pcTab;renderPanel();panel.scrollTop=0;
+ });
+ panel.appendChild(node);panel.scrollTop=0;
+}
+function undockArchive(node){
+ if(node.parentNode===panel){
+   if(calendarTab==='archive'){panel.hidden=true;panelOpen=false;}
+   document.documentElement.appendChild(node);
+ }
+}
+archiveModule=((outerPanel)=>{
+  const G = '[data-message-group-id]';
+  const key = id => 'pocket-archive:turns:v1:' + id;
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const clean = s => String(s || '').replace(/[\s\u200B\uFEFF]+/gu,' ').trim();
+  const groupId = g => g.getAttribute('data-message-group-id');
+  // Chat rows usually share one container. Check its ancestors once per pass.
+  function list() {
+    const skip='aside,[role="dialog"],[aria-hidden="true"]';
+    const groups=[], allowed=new Map();
+    for(const g of document.querySelectorAll(G)) {
+      const p=g.parentElement;
+      if(!p || !groupId(g) || g.matches(skip)) continue;
+      if(!allowed.has(p)) allowed.set(p,!p.closest(skip+','+G));
+      if(allowed.get(p)) groups.push(g);
+    }
+    return groups;
+  }
+  function scroller(g) {
+    for (let n=g.parentElement; n && n!==document.body; n=n.parentElement) {
+      if (n.clientHeight>40 && /auto|scroll|overlay/.test(getComputedStyle(n).overflowY) &&
+          n.scrollHeight>n.clientHeight+1) return n;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+  function bounds(sc) {
+    const v = window.visualViewport;
+    const top = v?.offsetTop || 0, bottom = top + (v?.height || innerHeight);
+    if (sc===document.scrollingElement) return {top,bottom};
+    const r=sc.getBoundingClientRect();
+    return {top:Math.max(top,r.top),bottom:Math.min(bottom,r.bottom)};
+  }
+  function edge(sc,old,offset=0) {
+    const reverse = getComputedStyle(sc).flexDirection==='column-reverse';
+    const span = Math.max(0,sc.scrollHeight-sc.clientHeight);
+    const y = old ? Math.min(span,offset) : span;
+    sc.scrollTop = reverse ? y-span : y;
+  }
+  // Read only the displayed variant. A group ID can describe several rerolls.
+  // React metadata is optional; no store mutations, network hooks or API requests.
+  function metadata(g,md) {
+    const compare = [...g.querySelectorAll('button')].find(b => /답변\s*비교\s*\d+\s*\//.test(b.textContent));
+    const index = compare?.textContent.match(/답변\s*비교\s*(\d+)\s*\//)?.[1] || '';
+    let mid = md.closest('[data-message-id]')?.dataset.messageId || '';
+    let ids, chosen, store, raw, foreign=false;
+    try {
+      for (const node of [md,compare,g]) {
+        if (!node) continue;
+        const k = Object.keys(node).find(s => s.startsWith('__reactFiber$'));
+        let f=node[k], root=f;
+        for(let i=0; root?.return && i<500; i++) root=root.return;
+        if (root?.stateNode?.current && root.stateNode.current!==root) f=f?.alternate;
+        for(let i=0; f && i<180; i++,f=f.return) {
+          const p=f.memoizedProps;
+          if (!p) continue;
+          if (typeof p.content==='string' && 'isUserMessage' in p) raw ??= p.content;
+          if (Array.isArray(p.messageIds)) {
+            ids ??= p.messageIds;
+            if (p.messageIds.includes(p.selectedMessageId)) chosen=p.selectedMessageId;
+          }
+          const v=p.value;
+          if (typeof v?.chatId==='string' && v.chatId && 'selectedMessageId' in v) {
+            if (v.chatId!==room()) foreign=true;
+            chosen ??= v.selectedMessageId;
+          }
+          if (!store && typeof v?.getState==='function' && typeof v.subscribe==='function') {
+            const state=v.getState();
+            if (typeof state?.messages?.get==='function') store=state;
+          }
+        }
+      }
+      if (!ids && store?.messageGroups) {
+        for(const part of store.messageGroups) {
+          if (Array.isArray(part) && part[0]===groupId(g)) { ids=part; break; }
+        }
+      }
+      if (!mid && ids?.length) {
+        const matches=raw==null?[]:ids.filter(id=>store?.messages.get(id)?.content===raw);
+        if (matches.length===1) mid=matches[0];
+        else if (ids.includes(chosen)) mid=chosen;
+        else if (ids.length===1) mid=ids[0];
+      }
+    } catch { /* isolated script context: verify group and rendered text */ }
+    return {mid:typeof mid==='string'?mid:'',index,foreign};
+  }
+  function readGroup(g) {
+    if (!g?.isConnected || g.querySelector('textarea,[contenteditable="true"]')) return null;
+    const nodes = [...g.querySelectorAll('.wrtn-markdown,.markdown-body')].filter(n =>
+      !n.parentElement.closest('.wrtn-markdown,.markdown-body') && !n.closest('[aria-hidden="true"],[hidden]') &&
+      n.getClientRects().length && getComputedStyle(n).visibility!=='hidden');
+    if (!nodes.length) return null;
+    const text = nodes.map(n=>n.innerText.trim()).filter(Boolean).join('\n\n');
+    if (!clean(text)) return null;
+    const meta=metadata(g,nodes[0]);
+    if (meta.foreign) return null;
+    return {gid:groupId(g),mid:meta.mid,index:meta.index,text};
+  }
+  function compareMark(mark,live) {
+    if (!live || live.gid!==mark.gid) return 'unknown';
+    if (live.mid && mark.mid && live.mid!==mark.mid) return 'variant';
+    if (clean(live.text)!==clean(mark.text)) return 'changed';
+    if (live.mid && mark.mid) return 'exact';
+    if (live.index!==mark.index) return 'variant';
+    return 'text';
+  }
+  const host=document.createElement('div');
+  host.id='pm-archive';
+  const ui=host.attachShadow({mode:'open'});
+  ui.innerHTML=`<style>
+:host{color-scheme:dark;--ink:#f3eefb;--muted:#beb1d1;--line:#50465f;--card:#2c273a;--lav:#ccb4f0;--fill:#393249;font:14px/1.5 system-ui,-apple-system,sans-serif;letter-spacing:-.1px;color:var(--ink);text-align:left;word-break:keep-all;overflow-wrap:anywhere}
+*{box-sizing:border-box} [hidden]{display:none!important}
+button,input,textarea{font:inherit;color:inherit}
+button{min-width:0;min-height:38px;font-size:13px;font-weight:550;padding:6px 10px;cursor:pointer;border:1px solid var(--line);border-radius:10px;background:var(--fill);color:#e7dcf5;touch-action:manipulation}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--lav);outline-offset:2px}
+@media(hover:hover){button:not(:disabled):hover{filter:brightness(1.18)}}
+button:active{filter:brightness(.94)}
+button:disabled{opacity:.48;cursor:default}
+button.primary{background:#8c6db5;border-color:#a286c6;color:white;font-weight:650}
+.row{display:flex;align-items:center;gap:7px}
+.tools button:not(#settings){flex:1;min-height:41px}
+#settings{min-width:41px;height:41px;letter-spacing:1px}
+#prefs{padding:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;margin:10px 0}
+.toggle{display:flex;align-items:center;gap:7px;min-height:32px;font-size:13px;font-weight:600;cursor:pointer}
+.toggle input{width:17px;height:17px;margin:0;accent-color:#ad8bd6}
+#prefs .row{margin:10px 0 6px} #prefs button{flex:1}
+small{font-size:12px;line-height:1.55;color:var(--muted)}
+.previewbar{justify-content:space-between;margin:12px 0 14px}
+#lines{display:flex;padding:3px;background:#302a3e;border-radius:10px;gap:1px;max-width:76%}
+#lines button{flex:1;font-size:12px;min-height:31px;border:0;background:transparent;border-radius:8px;padding:4px clamp(6px,2vw,13px);white-space:nowrap;min-width:38px;color:#cfc2e2}
+#lines [aria-pressed="true"],#settings[aria-expanded="true"]{background:#54456b;color:#fff}
+.summary{justify-content:space-between;padding-top:12px;margin-bottom:9px;border-top:1px solid #433b52}
+.summary strong{font-size:13px;color:#e6dcf7}
+#note,#lastMove{display:block;margin:0 0 12px;padding:9px 12px;background:#342d43;border-radius:10px;color:#dfcbfa;font-size:12px}
+#note:empty{display:none}
+article{margin:0 0 12px;border-radius:15px;background:var(--card);border:1px solid #4b425e;padding:13px}
+.meta{justify-content:space-between;flex-wrap:wrap;gap:4px}
+.meta small{font-size:11.5px;font-variant-numeric:tabular-nums}
+.quote,.memoBtn{font-size:12px;padding:4px 8px;color:#d7bff5;border-color:#59496e;background:#3a304c;min-height:33px}
+.preview,.original{font-size:14px;line-height:1.75;margin:12px 0;white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#box:not(.allLines) .preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--lines);overflow:hidden}
+#box:not(.allLines) .preview>span{display:none}
+mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.mine{display:flex;align-items:flex-start;gap:9px;border-radius:9px;padding:9px 10px;background:#231f30;margin-bottom:11px}
+.mine span{font-size:13px;white-space:pre-wrap;flex:1;color:#cfc2e3;line-height:1.65;align-self:center;word-break:normal}
+.mine span:empty::before{content:"이 장면에 메모 남기기";color:#afa2bf;font-size:12px}
+.mine button{flex:none;background:none;border:none;padding:4px;color:#dbc0fe}
+.moves{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.moves button{font-size:13px;padding:7px 3px}
+.moves button:first-child{background:#514268;border-color:#685481;color:#f6edff}
+.extra{border-top:1px solid #443a55;margin-top:10px;padding-top:7px;display:flex;justify-content:space-between}
+.extra button{min-height:34px;padding:4px;background:none;border:none;color:#d0bddf;font-size:12px}
+.extra .remove{color:#eaa7ba}
+.empty{text-align:center;background:var(--card);border:1px dashed #594d6e;padding:24px 12px;border-radius:14px;color:#cec2dd;font-size:13px}
+.empty b{display:block;font-size:15px;color:var(--ink);margin-bottom:9px}
+.foot{display:block;text-align:center;font-size:11.5px;margin:14px 0 5px}
+#open{position:fixed;width:39px;height:39px;padding:0;border-radius:50%;font-size:18px;background:#654889;border:1px solid #ac91d5;box-shadow:0 3px 14px #130a2659;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
+#bar{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));right:8px;max-width:min(94vw,480px);display:flex;align-items:center;gap:9px;padding:11px 12px;border:1px solid #796598;border-radius:14px;box-shadow:0 8px 25px #17122470;background:#2d273c}
+#bar.manual{bottom:auto;top:calc(16px + env(safe-area-inset-top))}
+#bar button{flex:none}
+#shade{position:fixed;inset:0;background:#130e20a6}
+#editor{position:fixed;right:50%;transform:translateX(50%);width:min(580px,95vw);top:9vh;height:80vh;top:9dvh;height:80dvh;padding:13px;display:flex;flex-direction:column;gap:10px;background:#272233;border:1px solid #796598;border-radius:17px;box-shadow:0 16px 48px #10091c66;overflow:auto;overscroll-behavior:contain}
+#editor .row{flex:none;flex-wrap:wrap}
+#editor b{flex:1;min-width:90px;font-size:14px}
+#editor button.primary{flex:1}
+.options{position:relative;flex:1;min-height:100px;overflow:auto;overscroll-behavior:contain}
+.options .passage{margin:0 0 11px;line-height:1.8;white-space:pre-line}
+.options .passage button{display:inline;appearance:none;-webkit-appearance:none;color:var(--ink);text-align:left;font:inherit;min-height:0;white-space:pre-wrap;padding:3px 0;border:none;background:transparent;box-decoration-break:clone;-webkit-box-decoration-break:clone;border-radius:3px;overflow-wrap:anywhere;word-break:normal}
+.options .passage button[aria-pressed=true]{background:#d9c5ff;color:#392350}
+#editor textarea{background:#211c2b;border:1px solid #635774;border-radius:10px;width:100%;padding:11px;font-size:16px;resize:none;user-select:text;-webkit-user-select:text}
+.options textarea{height:100%}
+.feedback{font-size:13px;line-height:1.45;overflow:auto;max-height:4.35em;color:#e3d4f7;flex:none;white-space:pre-wrap}
+#editor.personal{max-height:410px}
+.personal textarea{flex:1;min-height:95px}
+.snippet{max-height:4.5em;overflow:auto;color:var(--muted);font-size:13px;white-space:pre-wrap;word-break:normal}
+@media(min-width:680px){article{padding:17px}.moves{grid-template-columns:1fr 1fr}.meta small{font-size:12.5px}.preview,.original{font-size:15px}}
+@media(max-width:355px){article{padding:10px}.meta small{font-size:10.5px}.quote{font-size:11px;padding:4px 6px}button{font-size:12px;padding:6px}.mine span:empty::before{content:"개인 메모"}}
+#box .summary{padding-top:9px;gap:5px}
+#summaryTools{display:flex;align-items:center;gap:3px}
+#summaryTools button,.fold,.lower,.report button{padding:4px 8px;font-size:12px;color:#ddc6ff;min-height:34px;background:transparent;border:0}
+#summaryTools button:active,.fold:active,.lower:active,.report button:active{background:#493a60}
+#summaryTools button:first-child{color:#c7bada}
+.fold{border:1px solid #5d4e72;flex:none;min-width:68px;border-radius:10px;background:#3c324e}
+.fold::after,.lower::after{content:"";display:inline-block;width:6px;height:6px;border-right:1.6px solid;border-bottom:1.6px solid;transform:translateY(-2px) rotate(45deg);margin-left:8px}
+.fold[aria-expanded=true]::after,.lower::after{transform:translateY(1px) rotate(225deg)}
+.lower{width:100%;margin-top:5px;background:#373048}
+#marks article{padding:10px 12px 12px;margin-bottom:10px;overflow-anchor:none}
+#marks .meta{flex-wrap:nowrap}
+#marks .meta small{flex:1;min-width:0}
+#marks .meta .pin{flex:none;min-height:34px;padding:4px 7px;font-size:11px;white-space:nowrap;background:transparent;color:#c6b5dd;border-color:#5d4e72}
+#marks .meta .pin[aria-pressed=true]{background:#624a80;color:#faedff;border-color:#aa8acb}
+#marks article.pinned{border-color:#9075b5}
+#guide{margin:10px 0 8px}
+#guide>summary{color:#d8c2f5;font-size:13px;cursor:pointer;padding:8px 10px;border:1px solid #514461;border-radius:10px;background:#30293f;list-style:none}
+#guide>summary::after{content:"＋";float:right}
+#guide[open]>summary::after{content:"−"}
+#guide section{margin-top:8px;padding:6px 10px;border-radius:12px;background:#30293f;border:1px solid #514461}
+#guide section details{border-bottom:1px solid #514461;padding:9px 0}
+#guide section details:last-child{border:0}
+#guide section summary{cursor:pointer;color:#e6d9fb;font-size:13px;font-weight:650}
+#guide section p{font-size:12px;line-height:1.7;color:#cfc2e2;margin:8px 0 4px}
+#arrival{position:fixed;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(92vw,360px);padding:13px 15px;background:#392a50;border:1px solid #b69ada;border-radius:15px;color:#f7eeff;box-shadow:0 6px 24px #17102470;display:flex;align-items:center;gap:11px;pointer-events:auto}
+#arrival .arrival-copy{flex:1;min-width:0}
+#arrival b{display:block;font-size:15px}
+#arrival small{display:block;margin-top:3px;color:#ded0f1}
+#arrival button{min-width:32px;min-height:35px;padding:3px 8px;background:transparent}
+@media(max-width:355px){#marks .meta{flex-wrap:wrap}#marks .meta small{flex:1 0 100%}}
 
+#marks .meta small{line-height:1.55;word-break:normal;color:#c5b8d9}
+.compact{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;max-height:3.2em;overflow:hidden;line-height:1.6;word-break:normal;font-size:14px;color:var(--ink);margin:8px 0 12px}
+#box.allLines .preview,#marks .original{max-height:34vh;max-height:34dvh;overflow:auto;overscroll-behavior:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:#7b689c #30293d}
+#marks .details{margin-top:10px}
+#marks .quote{width:100%}
+#marks .mine span{max-height:125px;overflow:auto}
+.report:not(:empty){display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#d4c2f5;margin-top:5px}
+#editor.sending{max-height:720px;gap:8px}
+.sendScroll{min-height:0;overflow:auto;overscroll-behavior:contain;padding:3px;flex:1}
+#editor.sending .choices {display:flex;gap:4px;flex-wrap:nowrap;padding:4px;background:#1f1c29;border-radius:12px}
+.choices button{flex:1;padding:5px 2px;font-size:13px;white-space:nowrap;border:none;background:transparent;color:#c6bbd8;min-height:36px}
+.choices button[aria-pressed=true]{background:#695389;color:white}
+#draft{margin-top:10px;display:block;line-height:1.55;min-height:68px}
+#editor .cliprow{margin:6px 0 14px;justify-content:space-between;gap:5px;flex-wrap:nowrap}
+.cliprow button{flex:none;min-height:35px;padding:6px 8px;color:#ddc7ff;font-size:12px}
+#editor label{display:block;font-size:13px;color:#cabede;margin:11px 0 0}
+#editor input,#editor select{display:block;border-radius:10px;font:16px/1.4 system-ui;color:var(--ink);padding:9px 10px;width:100%;min-width:0;max-width:100%;min-height:43px;border:1px solid #534768;background:#352f44;margin:5px 0 0}
+#editor input::placeholder{color:#c9bbdb}
+#dateHint{margin-top:6px;display:block}
+#commit{min-height:43px}
+#result:empty{display:none}
+@media(max-width:365px){#summaryTools button{font-size:11px;padding:4px}.summary strong{font-size:12px}.choices button{font-size:12px}#marks article{padding:9px}.fold{min-width:64px}}
+#editor.sending .sendScroll{scrollbar-width:thin;scrollbar-color:#716086 #292434}
+#editor.sending label{margin-top:8px}
+#editor.sending .cliprow{margin:4px 0 8px}
+#editor.sending button{-webkit-tap-highlight-color:transparent}
+#editor.sending #draft{height:clamp(68px,10dvh,90px);margin-top:8px}
+</style>
+  <button id="open" type="button" hidden aria-label="북마크 바로가기" title="북마크 · 끌어서 이동">🔖</button>
+  <section id="box" hidden>
+    <div class="row tools">
+      <button id="pick" class="primary">＋ 대화 저장</button>
+      <button id="latest">최신 대화로</button>
+      <button id="settings" aria-label="북마크 설정 및 백업" title="북마크 설정 및 백업" aria-expanded="false" aria-controls="prefs">•••</button>
+    </div>
+    <div id="prefs" hidden>
+      <label class="toggle"><input type="checkbox" id="shortcut">채팅 화면에 북마크 아이콘 표시</label>
+      <small>아이콘은 끌어서 옮길 수 있어요.</small>
+      <div class="row"><button id="export">북마크 백업</button><button id="restore">북마크 복원</button></div>
+      <input type="file" id="file" hidden accept=".json,application/json">
+      <small>이 방의 북마크와 개인 메모만 백업해요. 복원할 때 기존 항목은 유지해요. 백업 파일에 대화 원문이 포함돼요.</small>
+    </div>
+    <details id="guide"><summary>ⓘ 북마크 이용 안내</summary><section>
+      <details><summary>1. 마음에 드는 장면 저장하기</summary><p>북마크 탭에서 ‘＋ 대화 저장’을 누른 뒤 채팅 화면의 AI 답변 본문을 눌러 주세요. 답변 전체가 저장돼요. 저장 후 대표 문장을 지정하지 않아도 북마크를 이용할 수 있어요.</p></details>
+      <details><summary>2. 대표 문장과 미리보기</summary><p>북마크를 펼치고 ‘대표 문장 지정’을 누르세요. 문단 하나를 누르거나 시작과 끝 문단을 눌러 여러 문단을 선택할 수 있어요. ‘직접 선택’으로 원하는 구절만 지정할 수도 있어요. 이후 변경 또는 해제할 수 있어요. 목록은 기본 접힌 상태이며 펼쳤을 때 3줄·5줄·10줄·전체를 선택해요. ‘저장본’에서 원문 전체를 열람할 수 있어요.</p></details>
+      <details><summary>3. 상단 고정과 개인 메모</summary><p>📌 고정을 누르면 자주 보는 북마크가 목록 상단에 모여요. 여러 개 고정할 수 있고 해제도 가능해요. 펼친 뒤 ‘메모 추가’로 장면에 대한 개인적인 기록을 남겨 보세요.</p></details>
+      <details><summary>4. 저장한 장면으로 이동하기</summary><p>‘이 턴으로 가기’는 저장한 답변을 찾아 이동해요. 아주 초반의 장면은 ‘초반부터 찾기’를 이용해 보세요. ‘최신 대화로’를 누르면 최근 대화로 돌아가요. 도착이 확인되면 보라색 강조와 도착 알림이 표시돼요. 긴 채팅방에서는 로딩 시간이 걸리거나 탐색이 중단될 수 있어요. 탐색은 취소할 수 있으며, 안내에 따라 크랙의 위·아래 화살표를 직접 눌러야 할 수도 있어요.</p></details>
+      <details><summary>5. 메모·달력·체크리스트로 바로 복사</summary><p>‘바로 복사’에서 대표 문장·개인 메모·저장 원문 중 내용을 고르고 메모·달력·체크리스트에 새 기록을 만들거나 기존 기록에 추가할 수 있어요. 복사할 글을 편집하거나 클립보드에 복사해도 북마크 원문은 유지돼요. 달력은 대화 첫 줄에서 날짜를 찾으면 추천하니 확인 후 저장해 주세요.</p></details>
+      <details><summary>6. 북마크 아이콘과 조아바 등록</summary><p>북마크 탭 → ••• → ‘채팅 화면에 북마크 아이콘 표시’를 켜면 🔖 바로가기 아이콘이 나타나요. 끌어서 위치를 옮길 수 있어요. 조아바에서 ＋ → ‘화면에서 버튼 골라 넣기’ → 🔖 아이콘을 골라 등록해 보세요. 북마크만 바로 열 수 있어요. 이 아이콘은 처음에는 OFF 상태예요.</p></details>
+      <details><summary>7. 저장 위치와 백업</summary><p>북마크와 개인 메모는 현재 채팅방별로 이 브라우저에 저장해요. 핸드폰과 컴퓨터 사이에서 자동으로 동기화되지 않아요. ••• → ‘북마크 백업’으로 파일을 저장하고 다른 기기의 같은 채팅방에서 ‘북마크 복원’을 눌러 주세요. 기존 북마크는 유지하고 중복은 제외해요. 백업에는 대화 원문이 포함되므로 공유에 주의해 주세요. 사이트 데이터를 삭제하면 저장 기록이 사라질 수 있어요.</p></details>
+    </section></details>
+    <div class="row previewbar"><small>펼쳤을 때</small>
+      <div id="lines" role="group" aria-label="미리보기 길이"><button data-count="3">3줄</button><button data-count="5">5줄</button><button data-count="10">10줄</button><button data-count="all">전체</button></div>
+    </div>
+    <small id="lastMove" hidden></small>
+    <p id="note" role="status"></p>
+    <div class="row summary"><strong id="count"></strong><div id="summaryTools"><button id="expandAll">모두 펼치기</button><button id="foldAll">모두 접기</button></div></div>
+    <div id="marks"></div>
+    <small class="foot">이 브라우저에만 저장해요. •••에서 백업할 수 있어요.</small>
+  </section>
+  <div id="shade" hidden></div>
+  <div id="editor" hidden role="dialog" aria-modal="true" aria-label="대표 문장 선택"></div>
+  <div id="bar" hidden><span id="msg" role="status"></span><button id="cancel">취소</button></div>
+  <div id="arrival" hidden><span aria-hidden="true" style="font-size:26px">💜</span><div class="arrival-copy" role="status" aria-live="polite"><b>북마크를 찾았어요!</b><small>소중하게 간직한 장면에 도착했어요.</small><small id="arrivalDetail"></small></div><button id="dismissArrival" aria-label="도착 알림 닫기">×</button></div>
+`;
+  document.documentElement.appendChild(host);
+  const $=id=>ui.getElementById(id);
+  let rid=room(), mode='idle', task=null, timer, clearFlash=()=>{};
+  const launchKey='pocket-archive:shortcut:v1';
+  const xyKey=()=>launchKey+(innerWidth<=650?':mobile':':desktop');
+  const quick=$('open');
+  let shortcut=false,drag=null,dragged=false;
+  try{shortcut=localStorage.getItem(launchKey)==='1'}catch{}
+  function place(x,y) {
+    const b=launcherVisibleBounds();
+    const pt={x:Math.max(b.left+4,Math.min(b.left+b.width-44,x)),y:Math.max(b.top+4,Math.min(b.top+b.height-44,y))};
+    quick.style.left=pt.x+'px';quick.style.top=pt.y+'px';return pt;
+  }
+  function resetPoint(){
+    let pos;try{pos=JSON.parse(localStorage.getItem(xyKey()))}catch{}
+    place(Number.isFinite(pos?.x)?pos.x:innerWidth-51,Number.isFinite(pos?.y)?pos.y:innerHeight*.36);
+  }
+  function reflect(){
+    const hide=!(shortcut&&rid&&!panelOpen&&mode==='idle'&&launcher.style.display!=='none'&&launcher.style.visibility!=='hidden');
+    if(quick.hidden!==hide){quick.hidden=hide;if(!hide)resetPoint();else drag=null;}
+  }
+  quick.onpointerdown=e=>{
+    if(!e.isPrimary||e.button!==0)return;
+    const r=quick.getBoundingClientRect();
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top};dragged=false;
+    try{quick.setPointerCapture(e.pointerId)}catch{}
+  };
+  quick.onpointermove=e=>{
+    if(!drag||drag.id!==e.pointerId)return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if(Math.abs(dx)+Math.abs(dy)>5)dragged=true;
+    if(dragged)drag.pos=place(drag.left+dx,drag.top+dy);
+  };
+  quick.onpointerup=quick.onpointercancel=e=>{
+    if(!drag||drag.id!==e.pointerId)return;
+    if(drag.pos)try{localStorage.setItem(xyKey(),JSON.stringify(drag.pos))}catch{}
+    drag=null;
+  };
+  quick.onclick=e=>{if(dragged&&e.detail){dragged=false;return;}changeRoom();if(current)panel();};
+  const fit=()=>{if(!quick.hidden&&!drag)resetPoint();if(mode==='edit')fitEditor();};
+  window.addEventListener('resize',fit,{passive:true});
+  window.visualViewport?.addEventListener('resize',fit,{passive:true});
+  function fitEditor(){
+    const v=window.visualViewport;
+    const h=v?.height||innerHeight;
+    const ed=$('editor'),height=Math.min(ed.classList.contains('personal')?410:ed.classList.contains('sending')?720:900,Math.max(170,Math.min(innerHeight*.8,h-18)));
+    ed.style.top=((v?.offsetTop||0)+Math.max(4,(h-height)/2))+'px';ed.style.height=height+'px';
+  }
+  $('settings').onclick=()=>{
+    $('prefs').hidden=!$('prefs').hidden;
+    $('settings').setAttribute('aria-expanded',String(!$('prefs').hidden));
+  };
+  $('shortcut').onchange=()=>{
+    const next=$('shortcut').checked;
+    try{localStorage.setItem(launchKey,next?'1':'0');shortcut=next;reflect();}
+    catch{$('shortcut').checked=shortcut;$('note').textContent='아이콘 설정을 저장할 수 없어요.';}
+  };
+  function editMemo(mark,refresh,trigger){
+    const top=outerPanel.scrollTop;
+    show('edit');
+    const ed=$('editor');ed.classList.add('personal');ed.setAttribute('aria-label','북마크 개인 메모');fitEditor();
+    const title=document.createElement('b');title.textContent='개인 메모';
+    const context=document.createElement('div');context.className='snippet';
+    const part=quoteRange(mark);
+    context.textContent=(part?mark.text.slice(...part):mark.text).slice(0,240);
+    const input=document.createElement('textarea');input.setAttribute('aria-label','개인 메모 내용');
+    input.placeholder='이 장면을 기억하고 싶은 이유가 있나요?';
+    const old=mark.memo||'';input.value=old;
+    const feedback=document.createElement('div');feedback.className='feedback';feedback.setAttribute('role','status');
+    const back=()=>{
+      sync();if(mode!=='edit'||rid!==mark.room)return;
+      show('panel');outerPanel.scrollTop=top;trigger.focus({preventScroll:true});
+    };
+    const exit=()=>{if(input.value===old||confirm('작성 중인 메모를 저장하지 않고 닫을까요?'))back()};
+    const save=action('저장',()=>{
+      sync();if(mode!=='edit'||rid!==mark.room)return;
+      try{
+        const items=load(),live=items.find(x=>x.uid===mark.uid);
+        if(!live||live.text!==mark.text||(live.memo||'')!==old){
+          feedback.textContent='다른 창에서 변경된 항목이에요. 작성한 내용을 복사한 뒤 다시 열어 주세요.';return;
+        }
+        const value=input.value;
+        if(value.trim())live.memo=value;else delete live.memo;
+        persist(items);mark.memo=live.memo;refresh();back();
+      }catch{feedback.textContent='저장 공간을 확인해 주세요. 메모를 저장하지 못했어요.';}
+    });
+    save.className='primary';
+    const header=document.createElement('div');header.className='row';header.append(title,action('취소',exit));
+    const footer=document.createElement('div');footer.className='row';footer.append(save);
+    ed.replaceChildren(header,context,input,feedback,footer);input.focus({preventScroll:true});
+  }
+  const backupFormat='pocket-archive-backup';
+  $('export').onclick=()=>{
+    if(!rid||rid!==room())return;
+    let url;
+    try{
+      const items=load();
+      if(!items.length){$('note').textContent='백업할 북마크가 없어요.';return;}
+      const blob=new Blob([JSON.stringify({format:backupFormat,version:1,roomId:rid,exportedAt:new Date().toISOString(),items})],{type:'application/json'});
+      const a=document.createElement('a');url=URL.createObjectURL(blob);
+      a.href=url;a.download='pocket-bookmarks-'+Date.now()+'.json';document.body.appendChild(a);
+      try{a.click()}finally{a.remove()}
+      $('note').textContent='북마크 '+items.length+'개를 파일로 만들었어요. 다운로드 목록을 확인해 주세요.';
+    }catch{$('note').textContent='북마크를 백업하지 못했어요.';}
+    finally{if(url)setTimeout(()=>URL.revokeObjectURL(url),45000);}
+  };
+  function checkedItem(m,roomId){
+    if(!m||m.room!==roomId||!['uid','gid','text'].every(k=>typeof m[k]==='string'&&m[k].trim())||
+      !['mid','index','memo'].every(k=>m[k]===undefined||typeof m[k]==='string')||
+      !Number.isSafeInteger(m.at)||m.at<0||m.at>8640000000000000||
+      (m.quote!=null&&!quoteRange(m)))throw Error();
+    const item={room:roomId,uid:m.uid,gid:m.gid,mid:m.mid||'',index:m.index||'',text:m.text,at:m.at};
+    if(m.memo)item.memo=m.memo;
+    if(m.quote)item.quote=m.quote.slice();
+    if(m.pinned===true)item.pinned=true;
+    return item;
+  }
+  let restoreRoom='';
+  $('restore').onclick=()=>{restoreRoom=rid;$('file').value='';$('file').click();};
+  $('file').onchange=async e=>{
+    const file=e.target.files?.[0],id=restoreRoom;
+    const ok=()=>!!id&&rid===id&&room()===id&&mode==='panel';
+    if(!file||!ok())return;
+    const status=s=>{if(ok())$('note').textContent=s};
+    if(file.size>24*1024*1024)return status('24MB 이하의 북마크 백업 파일을 선택해 주세요.');
+    let incoming;
+    try{
+      const value=JSON.parse(await file.text());
+      if(!ok())return;
+      if(value.format!==backupFormat||value.version!==1||!Array.isArray(value.items))throw Error();
+      if(value.roomId!==id)return status('다른 채팅방의 백업이에요. 저장했던 방에서 복원해 주세요.');
+      incoming=value.items.map(m=>checkedItem(m,id));
+    }catch{return status('북마크 백업 형식이 올바르지 않아요. 기존 기록은 그대로예요.');}
+    try{
+      const raw=localStorage.getItem(key(id)),items=load(),added=[];
+      const ids=new Set(items.map(m=>m.uid)),byGroup=new Map();
+      const index=m=>{if(!byGroup.has(m.gid))byGroup.set(m.gid,[]);byGroup.get(m.gid).push(m)};
+      items.forEach(index);
+      for(const m of incoming){
+        if(ids.has(m.uid)||byGroup.get(m.gid)?.some(v=>['exact','text'].includes(compareMark(v,m))))continue;
+        added.push(m);ids.add(m.uid);index(m);
+      }
+      const summary='새 북마크 '+added.length+'개 · 중복 제외 '+(incoming.length-added.length)+'개';
+      if(!added.length)return status(summary+' · 기존 기록을 유지했어요.');
+      if(!confirm(summary+'\n기존 북마크와 메모는 유지하고 새 항목만 추가할까요?')||!ok())return;
+      if(localStorage.getItem(key(id))!==raw)return status('다른 창에서 기록이 바뀌었어요. 다시 시도해 주세요.');
+      persist(items.concat(added).sort((a,b)=>b.at-a.at));panel('복원 완료 · '+summary);
+    }catch{status('북마크를 복원하지 못했어요. 저장 공간과 브라우저 권한을 확인해 주세요.');}
+  };
+
+  let arrivalTimer;
+  function hideArrival(){clearTimeout(arrivalTimer);$('arrival').hidden=true;}
+  $('dismissArrival').onclick=hideArrival;
+  function showArrival(t,mark){
+    if(t.room!==room()||rid!==t.room||mode!=='notice'||document.hidden)return;
+    $('arrivalDetail').textContent=[sceneInfo(mark).turn,((performance.now()-t.started)/1000).toFixed(1)+'초'].filter(Boolean).join(' · ');
+    $('arrival').hidden=false;
+    arrivalTimer=setTimeout(hideArrival,2500);
+  }
+  function show(next,message='') {
+    hideArrival();
+    clearTimeout(timer);
+    mode=next;
+    $('bar').classList.remove('manual');
+    if(next==='panel'){
+      host.style.cssText='display:block';mountArchive(host);
+    }else{
+      undockArchive(host);
+      host.style.cssText='all:initial;font:14px/1.5 system-ui,-apple-system,sans-serif;color:#f3eefb;color-scheme:dark;overflow-wrap:anywhere;word-break:keep-all;position:fixed;width:0;height:0;left:0;top:0;z-index:2147483646';
+    }
+    reflect();
+    $('shade').hidden=next!=='edit';
+    $('editor').classList.remove('personal','sending');
+    if(next==='edit'){$('editor').setAttribute('aria-label','대표 문장 선택');fitEditor();}
+
+    $('box').hidden=next!=='panel';
+    // Release potentially long saved texts and their event handlers during navigation.
+    if(next!=='panel' && next!=='edit') $('marks').replaceChildren();
+    $('editor').hidden=next!=='edit';
+    if (next!=='edit') $('editor').replaceChildren();
+    $('bar').hidden=!['pick','jump','notice'].includes(next);
+    $('msg').textContent=message;
+    $('cancel').textContent=next==='notice'?'닫기':'취소';
+    if(next==='notice') timer=setTimeout(()=>show('idle'),4200);
+  }
+  function sync() {
+    const id=room();
+    if (id===rid) return;
+    rid=id; task=null; head=null; clearFlash();
+    $('lastMove').hidden=true; $('lastMove').textContent='';
+    $('marks').replaceChildren(); $('note').textContent='';
+    show('idle');
+  }
+  function load() {
+    const items=JSON.parse(localStorage.getItem(key(rid))||'[]');
+    if (!Array.isArray(items) || !items.every(m=>m?.room===rid && typeof m.text==='string' && m.gid && m.uid)) throw Error();
+    return items;
+  }
+  function persist(items) {
+    if (items.length) localStorage.setItem(key(rid),JSON.stringify(items));
+    else localStorage.removeItem(key(rid));
+  }
+  function action(label,fn) {
+    const b=document.createElement('button');
+    b.textContent=label; b.onclick=fn; return b;
+  }
+  const linesKey='pocket-archive:preview-lines:v1';
+  function applyLines(value) {
+    const length=['3','5','10','all'].includes(value)?value:'5';
+    $('box').style.setProperty('--lines',length==='all'?'unset':length);
+    $('box').classList.toggle('allLines',length==='all');
+    for(const b of $('lines').children) b.setAttribute('aria-pressed',String(b.dataset.count===length));
+  }
+  function readLines() {
+    try { applyLines(localStorage.getItem(linesKey)); } catch { applyLines('5'); }
+  }
+  for(const b of $('lines').children) b.onclick=()=>{
+    const count=b.dataset.count;
+    applyLines(count);
+    try { localStorage.setItem(linesKey,count); }
+    catch { $('note').textContent='이번 화면에만 길이를 적용했어요. 저장 공간을 확인해 주세요.'; }
+  };
+  function quoteRange(mark) {
+    const part=mark.quote;
+    return Array.isArray(part) && part.length===2 && part.every(Number.isInteger) &&
+      part[0]>=0 && part[1]>part[0] && part[1]<=mark.text.length ? part : null;
+  }
+  // Treat the original snapshot as immutable. Store only UTF-16 offsets in it.
+  function renderBody(body,mark,full) {
+    body.className=full?'original':'preview';
+    const range=quoteRange(mark);
+    if(!range) {
+      body.textContent=full?mark.text:mark.text.replace(/\n[ \t]*\n+/g,'\n');
+      return;
+    }
+    const [a,b]=range;
+    const selected=document.createElement('mark');
+    selected.textContent=mark.text.slice(a,b);
+    const before=document.createElement('span'), after=document.createElement('span');
+    before.textContent=mark.text.slice(0,a); after.textContent=mark.text.slice(b);
+    body.replaceChildren(before,selected,after);
+  }
+  // Use line boundaries except inside paired dialogue quotes. Preserve offsets in the snapshot.
+  function passageRanges(text) {
+    const ranges=[];
+    let start=0;
+    const emit=end=>{
+      const part=text.slice(start,end), value=part.trim();
+      if(value) {
+        const a=start+part.indexOf(value);
+        ranges.push([a,a+value.length]);
+      }
+      start=end+1;
+    };
+    for (const m of text.matchAll(/“[^“”]*”|"[^"]*"|「[^「」]*」|『[^『』]*』|\n/gu)) {
+      if(m[0]==='\n') emit(m.index);
+    }
+    emit(text.length);
+    return ranges;
+  }
+  function editQuote(mark,card,trigger) {
+    sync(); if(mark.room!==rid) return;
+    const box=outerPanel, oldTop=box.scrollTop;
+    const original=mark.text;
+    let choice=quoteRange(mark), exact=false;
+    show('edit');
+    const root=$('editor'), header=document.createElement('div'), footer=document.createElement('div');
+    const area=document.createElement('div'), hint=document.createElement('small'), feedback=document.createElement('div');
+    const title=document.createElement('b'); title.textContent='대표 문장 선택';
+    header.className=footer.className='row'; area.className='options';
+    feedback.className='feedback'; feedback.setAttribute('role','status');
+    function back(updated=false) {
+      sync(); if(mode!=='edit'||mark.room!==rid) return;
+      show('panel'); box.scrollTop=oldTop;
+      if(updated) {
+        const delta=card.getBoundingClientRect().top-box.getBoundingClientRect().top;
+        if(delta<150 || delta>box.clientHeight-110) box.scrollTop+=delta-160;
+      }
+      trigger.focus({preventScroll:true});
+    }
+    function saveQuote(range) {
+      sync(); if(mode!=='edit'||mark.room!==rid) return;
+      try {
+        const items=load(), current=items.find(x=>x.uid===mark.uid);
+        if(!current || current.text!==original || JSON.stringify(current.quote)!==JSON.stringify(mark.quote)) {
+          panel('다른 창에서 북마크가 바뀌었어요. 다시 확인해 주세요.'); return;
+        }
+        if(range) current.quote=range.slice();
+        else delete current.quote;
+        persist(items);
+        if(range) mark.quote=range.slice();
+        else delete mark.quote;
+        card.refresh(); back(true);
+      } catch { feedback.textContent='저장하지 못했어요. 저장 공간을 확인해 주세요.'; }
+    }
+    const reset=action('지정 해제',()=>saveQuote(null)), save=action('저장',()=>{if(choice) saveQuote(choice);});
+    save.className='primary'; reset.hidden=!choice;
+    function choose(range) {
+      choice=range;
+      save.disabled=!range;
+      feedback.textContent=range?'선택한 부분  ·  '+clean(original.slice(...range)):'목록에 표시할 부분을 골라 주세요.';
+    }
+    function redraw() {
+      area.replaceChildren(); area.scrollTop=0;
+      toggle.textContent=exact?'문단 선택':'직접 선택';
+      if(exact) {
+        hint.textContent='원문에서 원하는 부분을 길게 누르거나 드래그해 선택한 뒤 저장해 주세요.';
+        const raw=document.createElement('textarea');
+        raw.readOnly=true; raw.value=original; raw.setAttribute('aria-label','저장한 원문');
+        area.append(raw);
+        if(choice) raw.setSelectionRange(...choice);
+        function selection() {
+          if (!raw.isConnected || !exact || raw.selectionStart===raw.selectionEnd) return;
+          const selected=raw.value.slice(raw.selectionStart,raw.selectionEnd);
+          const trimmed=selected.trim();
+          if(!trimmed) return;
+          const a=raw.selectionStart+selected.indexOf(trimmed);
+          choose([a,a+trimmed.length]);
+        }
+        for(const name of ['select','selectionchange','keyup','mouseup','touchend','blur']) raw.addEventListener(name,selection);
+        save.onpointerdown=selection;
+      } else {
+        save.onpointerdown=null;
+        hint.textContent='원하는 문단을 누르세요. 이어서 마지막 문단을 누르면 그 사이까지 선택돼요. 같은 문단을 다시 누르면 선택이 풀려요.';
+        const ranges=passageRanges(original), buttons=[];
+        let anchor=-1;
+        function paint() {
+          buttons.forEach((button,i)=>{
+            const [a,b]=ranges[i];
+            button.setAttribute('aria-pressed',String(!!choice && choice[0]<b && choice[1]>a));
+          });
+        }
+        ranges.forEach(([a,b],i)=>{
+          const line=document.createElement('p'); line.className='passage';
+          const button=action(original.slice(a,b),()=>{
+            if(anchor===i || (anchor<0 && choice && choice[0]===a && choice[1]===b)) {
+              anchor=-1; choose(null);
+            } else if(anchor<0) {
+              anchor=i; choose([a,b]);
+            } else {
+              choose([ranges[Math.min(i,anchor)][0],ranges[Math.max(i,anchor)][1]]);
+              anchor=-1;
+            }
+            paint();
+          });
+          buttons.push(button); line.append(button); area.append(line);
+        });
+        paint();
+        const active=buttons.find(b=>b.getAttribute('aria-pressed')==='true');
+        if(active) area.scrollTop=Math.max(0,active.offsetTop-24);
+
+      }
+    }
+    const toggle=action('직접 선택',()=>{exact=!exact;redraw();});
+    header.append(title,toggle,action('취소',()=>back()));
+    footer.append(reset,save);
+    root.replaceChildren(header,hint,area,feedback,footer);
+    choose(choice);redraw();
+  }
+  function sceneInfo(mark){
+    const first=mark.text.trimStart().split('\n',1)[0].slice(0,420);
+    const turn=first.match(/(?:^|[^0-9])(\d{1,8})\s*턴(?=$|[^가-힣0-9])/u)?.[1];
+    const d=first.match(/(?:^|\D)(\d{4})\s*[./년-]\s*(\d{1,2})\s*[./월-]\s*(\d{1,2})(?!\d)/);
+    let date='';
+    if(d){
+      const iso=[d[1],d[2].padStart(2,'0'),d[3].padStart(2,'0')].join('-');
+      const dt=new Date(iso+'T00:00:00Z');
+      if(Number.isFinite(dt.valueOf())&&dt.toISOString().slice(0,10)===iso&&+d[1]>0)date=iso;
+    }
+    return {turn:turn?turn+'턴':'',date};
+  }
+  function sendCopy(mark,button,report){
+    sync();if(current!==rid||rid!==mark.room)return;
+    const roomId=rid,top=outerPanel.scrollTop;
+    const {date,turn}=sceneInfo(mark),part=quoteRange(mark);
+    const sources=[];
+    if(part)sources.push(['대표 문장',mark.text.slice(...part)]);
+    if(mark.memo?.trim())sources.push(['개인 메모',mark.memo]);
+    sources.push(['저장 원문',mark.text]);
+    const stores=[
+      ['메모',PREFIX+'room:'+rid,'notes','새 메모'],
+      ['달력',PC_PREFIX+rid,'events','새 일정'],
+      ['체크리스트',PM_CHECK_PREFIX+rid,'lists','새 체크리스트']
+    ];
+    const raw=[],records=[];
+    for(const [name,k,field] of stores){
+      try{
+        const str=localStorage.getItem(k),rec=str===null?null:JSON.parse(str);
+        if(str!==null&&(!Array.isArray(rec?.[field])||rec[field].some(v=>!v?.id)||
+          (field==='notes'&&(!Array.isArray(rec.folders)||rec.version>1))||
+          (field==='events'&&(!rec.timelines?.length||!rec.settings))))throw Error();
+        raw.push(str);records.push(rec);
+      }catch{raw.push(undefined);records.push(null)}
+    }
+    const timelines=records[1]?.timelines||cal.timelines;
+    show('edit');
+    const ed=$('editor');ed.classList.add('sending');ed.setAttribute('aria-label','바로 복사');
+    ed.innerHTML=`<div class="row"><b>바로 복사</b><button id="quit">취소</button></div>
+      <div class="sendScroll">
+        <div class="row choices" id="source" role="group" aria-label="복사할 내용"></div>
+        <textarea id="draft" aria-label="복사할 내용 편집" rows="4"></textarea>
+        <div class="row cliprow"><small>여기서 고쳐도 원본은 그대로예요.</small><button id="clip">클립보드 복사</button></div>
+        <div class="row choices" id="dest" role="group" aria-label="복사할 곳"></div>
+        <label id="lineLabel">시간선<select id="timeline"></select></label>
+        <label>추가할 곳<select id="target"></select></label>
+        <label id="dateLabel">날짜<input type="date" id="date"></label>
+        <small id="dateHint"></small>
+        <label id="nameLabel">제목 (비우면 자동 입력)<input id="title" type="text"></label>
+      </div><div class="feedback" id="result" role="status"></div>
+      <div class="row"><button class="primary" id="commit">추가</button></div>`;
+    fitEditor();
+    const valid=()=>roomId===room()&&rid===roomId&&current===roomId&&mode==='edit'&&ed.contains(draft);
+    const draft=$('draft'),target=$('target'),line=$('timeline'),name=$('title'),result=$('result'),commit=$('commit');
+    const changed=()=>draft.value!==sources[source][1];
+    const back=()=>{
+      if(!valid()){sync();return;}
+      show('panel');outerPanel.scrollTop=top;button.focus({preventScroll:true});
+    };
+    $('quit').onclick=()=>{if(!changed()||confirm('수정한 복사 내용을 버리고 닫을까요?'))back()};
+    const option=(v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;return o;};
+    for(const t of timelines)line.append(option(t.id,t.name));
+    if(timelines.some(t=>t.id===calTimeline))line.value=calTimeline;
+    const titles=['','',''];
+    let source=0,dest=0;
+    draft.value=sources[0][1];
+    $('date').value=date||calDate||pcToday();
+    $('dateHint').textContent=date?'대화 첫 줄에서 찾은 날짜예요. 확인 후 추가해 주세요.':'달력에서 선택된 날짜예요. 장면 날짜를 확인해 주세요.';
+    const pressed=(id,i)=>Array.from($(id).children).forEach((b,n)=>b.setAttribute('aria-pressed',String(n===i)));
+    function suggest(){
+      const first=clean(draft.value).slice(0,34);
+      name.placeholder=dest===2?'북마크 모음':(turn?turn+' · ':'')+(first||stores[dest][3]);
+
+    }
+    function update(){
+      const isNew=!target.value;
+      $('nameLabel').hidden=!isNew;
+      $('dateLabel').hidden=$('dateHint').hidden=dest!==1||!isNew;
+      const unavailable=raw[dest]===undefined||(dest!==0&&raw[1]===undefined);
+      result.textContent=unavailable?'저장된 정보를 읽을 수 없어 복사를 중단했어요.':'';
+      commit.textContent=isNew?['새 메모로 저장','새 일정으로 저장','새 목록에 항목 추가'][dest]:['메모 끝에 추가','일정 내용 끝에 추가','체크 항목 추가'][dest];
+      if(isNew&&dest===1&&$('date').value)commit.textContent=$('date').value.replace(/-/g,'.')+' 일정으로 저장';
+      commit.disabled=unavailable||!draft.value.trim();
+      suggest();
+    }
+    function targets(){
+      pressed('dest',dest);
+      $('lineLabel').hidden=dest===0||timelines.length<2;
+      const [, ,field,label]=stores[dest];
+      target.replaceChildren(option('', '＋ '+label));
+      for(const item of records[dest]?.[field]||[]){
+        if(dest&&item.timeline!==line.value)continue;
+        const locked=item.contentLocked||item.locked;
+        const opt=option(item.id,(locked?'🔒 ':'')+(dest===1?item.date+' · ':'')+(item.title||'제목 없음'));
+        opt.disabled=!!locked;target.append(opt);
+      }
+      name.value=titles[dest];update();
+    }
+    name.oninput=()=>{titles[dest]=name.value};
+    $('date').oninput=update;target.onchange=update;line.onchange=targets;draft.oninput=update;
+    sources.forEach(([label,value],i)=>$('source').append(action(label,()=>{
+      if(i===source)return;
+      if(changed()&&!confirm('수정한 복사 내용을 바꿀까요?'))return;
+      source=i;draft.value=value;pressed('source',i);update();
+    })));
+    stores.forEach(([label],i)=>$('dest').append(action(label,()=>{if(i!==dest){dest=i;targets()}})));
+    pressed('source',0);targets();
+    $('clip').onclick=async()=>{
+      if(!valid()||!draft.value.trim())return;
+      try{await navigator.clipboard.writeText(draft.value);result.textContent='클립보드에 복사했어요.'}
+      catch{if(valid()){draft.focus();draft.select();result.textContent='선택한 내용을 기기에서 복사해 주세요.'}}
+    };
+    commit.onclick=()=>{
+      if(!valid()||commit.disabled)return;
+      const text=draft.value,chosen=target.value,[label,k,field]=stores[dest];
+      if(!text.trim())return;
+      if(!chosen&&dest===1&&!$('date').value){result.textContent='날짜를 선택해 주세요.';return}
+      const title=name.value.trim()||name.placeholder;
+      let item,next;
+      try{
+        if(localStorage.getItem(k)!==raw[dest]||(dest&&localStorage.getItem(stores[1][1])!==raw[1])){
+          result.textContent='기록이 변경됐어요. 복사 창을 다시 열어 주세요.';return;
+        }
+        const live=load().find(v=>v.uid===mark.uid);
+        if(!live||live.text!==mark.text||live.memo!==mark.memo||JSON.stringify(live.quote)!==JSON.stringify(mark.quote)){
+          result.textContent='북마크가 변경됐어요. 목록을 다시 열어 주세요.';return;
+        }
+        if(dest===0&&saveFailed){result.textContent='저장하지 못한 메모가 있어요. 메모 탭을 확인해 주세요.';return;}
+        next=JSON.parse(raw[dest]||'null')||[initial(),{...cal,events:[]},{lists:[],settings:{inMemo:true,separate:false}}][dest];
+        if(chosen){
+          item=next[field].find(x=>x.id===chosen);
+          if(!item||item.locked||item.contentLocked||(dest&&item.timeline!==line.value))throw Error();
+        }else{
+          if(dest===0)item={...newNote(),title};
+          if(dest===1)item={...pcNew(),title,timeline:line.value,date:$('date').value};
+          if(dest===2)item={id:uid(),title,emoji:'☑️',timeline:line.value,eventId:'',items:[],formats:checkFmtDefaults()};
+          next[field].unshift(item);
+        }
+        if(dest===2)item.items.push({id:uid(),text,done:false});
+        else item.text=item.text?item.text+'\n\n'+text:text;
+        if(dest===0)item.updated=Date.now();
+        localStorage.setItem(k,JSON.stringify(next));
+      }catch{result.textContent='추가하지 못했어요. 저장 공간과 잠금 상태를 확인해 주세요.';return}
+      commit.disabled=true;
+      if(dest===0)data=next;
+      if(dest===1){cal=next;calDate=item.date;calMonth=calDate.slice(0,7);calTimeline=item.timeline;calEdit='';calFilter='';}
+      if(dest===2){checklist=next;checklistSelected=item.id;checklistTimeline=item.timeline;checklistFilter='';checkCreating=false;checkEditingItem=-1;checkEditorTab='content';}
+      back();
+      report(label+'에 추가했어요.',()=>{
+        if(!validRoom())return;
+        if(dest===2){pcOpenChecklist(item);return;}
+        if(dest===0){selected=item.id;filter='';folderFilter='';viewMode='read';calendarTab='memo';}
+        else{calEdit=item.id;calEditTab='content';calendarTab='calendar';}
+        renderPanel();outerPanel.scrollTop=0;
+      });
+      function validRoom(){return room()===roomId&&current===roomId&&rid===roomId}
+      renderWidgets();checkRenderSeparateWidget();pcRenderWidget();
+    };
+  }
+
+  for(const id of ['expandAll','foldAll'])$(id).onclick=()=>{
+    for(const card of $('marks').children)card.expand?.(id==='expandAll');
+  };
+  function sortMarks(items){return items.sort((a,b)=>Number(b.pinned===true)-Number(a.pinned===true)||b.at-a.at);}
+  function panel(note='') {
+    sync(); if(!rid) return;
+    if(current!==rid){changeRoom();return;}
+    if(task)cancel();
+    show('panel'); readLines();
+    $('shortcut').checked=shortcut;
+    $('prefs').hidden=true;$('settings').setAttribute('aria-expanded','false');$('guide').open=false;
+    $('count').textContent='이 방의 북마크';
+    if(!note&&document.getElementById('pocket-archive-turn-test'))note='단독 아카이브도 켜져 있어요. 중복 실행을 피하려면 단독판을 끄고 새로고침해 주세요.';
+    $('note').textContent=note;
+    const root=$('marks'); root.replaceChildren();
+    try {
+      const items=load();
+      $('summaryTools').hidden=!items.length;
+      $('count').textContent='이 방의 북마크 '+items.length+'개';
+      if (!items.length) root.innerHTML='<div class="empty"><b>다시 읽고 싶은 장면이 있나요?</b>‘대화 저장’을 누른 뒤 채팅에서<br>마음에 드는 대사나 서술을 눌러 주세요.</div>';
+      for (const mark of sortMarks(items)) {
+        const card=document.createElement('article'), when=document.createElement('small');
+        const info=sceneInfo(mark);
+        const stamp=new Date(mark.at);
+        when.textContent=[info.turn,stamp.toLocaleString('ko-KR')+' 저장'].filter(Boolean).join(' · ');
+        const body=document.createElement('p'),row=document.createElement('div'),details=document.createElement('div');
+        row.className='moves';details.className='details';
+        const mine=document.createElement('div'),memo=document.createElement('span');
+        mine.className='mine';
+        const refresh=()=>{memo.textContent=mark.memo||'';edit.textContent=mark.memo?'메모 수정':'메모 추가';};
+        const edit=action('메모 추가',()=>editMemo(mark,refresh,edit));
+        edit.className='memoBtn';refresh();mine.append(memo,edit);
+        const extra=document.createElement('div');extra.className='extra';
+        const meta=document.createElement('div');meta.className='row meta';
+        const quote=action('대표 문장 지정',()=>editQuote(mark,card,quote));
+        quote.className='quote';
+        let expanded=false,full=false;
+        function anchor(){
+          const bound=outerPanel.querySelector('.pc-switch').getBoundingClientRect().bottom+10;
+          const offset=card.getBoundingClientRect().top-bound;
+          if(offset<0||card.getBoundingClientRect().bottom>outerPanel.getBoundingClientRect().bottom)outerPanel.scrollTop+=offset;
+        }
+        const fold=action('펼치기',()=>card.expand(!expanded,true));
+        fold.className='fold';
+        const pin=action('고정',()=>{
+          if(mode!=='panel'||room()!==rid||rid!==mark.room)return;
+          try{
+            const records=load(),live=records.find(m=>m.uid===mark.uid);
+            if(!live){panel('다른 창에서 북마크가 변경됐어요.');return;}
+            if(live.pinned===true)delete live.pinned;else live.pinned=true;
+            persist(records);mark.pinned=live.pinned;paintPin();
+            const sorted=sortMarks(records),cards=new Map(Array.from(root.children,c=>[c.dataset.uid,c]));
+            for(const saved of sorted){const node=cards.get(saved.uid);if(node)root.append(node);}
+            $('note').textContent=mark.pinned?'상단에 고정했어요.':'고정을 해제했어요.';
+            pin.focus({preventScroll:true});anchor();
+          }catch{$('note').textContent='고정 설정을 저장하지 못했어요.';}
+        });
+        pin.className='pin';card.dataset.uid=mark.uid;
+        function paintPin(){
+          pin.textContent=mark.pinned===true?'📌 해제':'📌 고정';
+          pin.setAttribute('aria-pressed',String(mark.pinned===true));
+          card.classList.toggle('pinned',mark.pinned===true);
+        }
+        paintPin();meta.append(when,pin,fold);
+        const view=action('저장본',()=>{
+          full=!full;renderBody(body,mark,full);body.scrollTop=0;
+          view.textContent=full?'미리보기':'저장본';anchor();
+        });
+        const reportBox=document.createElement('div');reportBox.className='report';reportBox.setAttribute('role','status');
+        const copy=action('바로 복사',()=>sendCopy(mark,copy,(message,open)=>{
+          reportBox.replaceChildren(document.createTextNode(message),action('보기',open));
+          reportBox.scrollIntoView({block:'nearest',behavior:'instant'});
+        }));
+        card.refresh=()=>{
+          full=false;view.textContent='저장본';
+          quote.textContent=quoteRange(mark)?'대표 문장 변경':'대표 문장 지정';
+          fold.textContent=expanded?'접기':'펼치기';
+          fold.setAttribute('aria-expanded',String(expanded));
+          details.hidden=!expanded;
+          if(expanded)renderBody(body,mark,false);
+          else{
+            body.className='compact';
+            const range=quoteRange(mark);
+            if(range){
+              const highlight=document.createElement('mark');highlight.textContent=clean(mark.text.slice(...range));
+              body.replaceChildren(highlight);
+            }else{
+              const excerpt=mark.text.trim().replace(/^\[[^\n]{0,480}?\]\s*(?=\S)/u,'').replace(/^INFO\s*(?:\n|$)/i,'');
+              body.textContent=clean(excerpt).slice(0,320)||clean(mark.text).slice(0,320);
+            }
+          }
+          body.scrollTop=0;
+        };
+        card.expand=(next,focus=false)=>{
+          if(next===expanded)return;
+          expanded=next;card.refresh();if(focus)anchor();
+        };
+        card.refresh();
+        row.append(action('이 턴으로 가기',()=>jump(mark)),copy);
+        extra.append(view,action('초반부터 찾기',()=>jump(mark,true)),action('삭제',()=>{
+          if(!confirm('이 북마크와 개인 메모를 삭제할까요? 채팅 원문은 그대로 남아요.'))return;
+          sync();if(rid!==mark.room)return;
+          try{persist(load().filter(m=>m.uid!==mark.uid));panel('북마크를 삭제했어요.');}
+          catch{panel('저장 공간을 확인해 주세요. 삭제하지 못했어요.');}
+        }));
+        extra.lastElementChild.className='remove';
+        const lower=action('접기',()=>card.expand(false,true));lower.className='lower';
+        details.append(mine,quote,extra,lower);
+        card.append(meta,body,row,reportBox,details);root.append(card);
+      }
+    } catch { root.textContent='북마크를 읽을 수 없어요. 브라우저의 사이트 저장 권한을 확인해 주세요.'; }
+    outerPanel.scrollTop=0;
+  }
+  function capture(e) {
+    if (mode!=='pick'||e.composedPath().includes(host)) return;
+    sync(); if(mode!=='pick') return;
+    const g=e.target.closest?.(G);
+    if(!g) {
+      $('msg').textContent='메시지를 찾지 못했어요. 대화 본문 안의 글자를 눌러 주세요.';
+      return;
+    }
+    if(e.target.closest('button,a,input,textarea,select,[role="button"],[contenteditable="true"]')) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const info=readGroup(g);
+    if(!info) { $('msg').textContent='본문을 읽지 못했어요. 답변이 끝난 뒤 글자를 눌러 주세요.'; return; }
+    try {
+      const items=load();
+      if(items.some(m=>['exact','text'].includes(compareMark(m,info)))) return panel('이미 저장한 답변이에요.');
+      const at=Date.now();
+      items.unshift({...info,room:rid,at,uid:at+'-'+Math.random().toString(36).slice(2)});
+      persist(items);
+      panel('저장했어요 · '+(info.mid?'메시지 ID와 본문 확인':'그룹과 본문으로 확인'));
+    } catch { panel('저장하지 못했어요. 브라우저의 저장 권한과 남은 공간을 확인해 주세요.'); }
+  }
+  function flash(g) {
+    clearFlash();
+    const old=g.style.getPropertyValue('box-shadow'), priority=g.style.getPropertyPriority('box-shadow');
+    g.style.setProperty('box-shadow','inset 0 0 0 3px #9871d6, inset 0 0 0 200vmax #a57ae52b','important');
+    const value=g.style.getPropertyValue('box-shadow');
+    const done=setTimeout(()=>clearFlash(),2600);
+    clearFlash=()=>{
+      clearTimeout(done);
+      if(g.style.getPropertyValue('box-shadow')===value) g.style.setProperty('box-shadow',old,priority);
+      clearFlash=()=>{};
+    };
+  }
+  function valid(t) { return task===t && room()===t.room && !document.hidden; }
+  function finish(t,msg) {
+    if(task!==t) return;
+    task=null; sync();
+    if(t.room!==rid) return;
+    const elapsed=((performance.now()-t.started)/1000).toFixed(1)+'초';
+    // Keep only a content-free summary on screen until the room changes or reloads.
+    const report=elapsed+' · '+t.route+(t.arrow?' · '+t.arrow:'')+' · 목록 '+t.count+'개 · '+msg;
+    $('lastMove').textContent='최근 탐색 · '+report;
+    $('lastMove').hidden=false;
+    show('notice',report);
+  }
+  function find(groups,mark) {
+    const matches=groups.filter(g=>groupId(g)===mark.gid);
+    return matches.find(g=>g.getClientRects().length) || matches[0];
+  }
+  async function land(t,mark,node) {
+    let result, steady=0, pos=-1, adjusted=0;
+    for(let i=0;i<18 && valid(t);i++) {
+      const g=node.isConnected && groupId(node)===mark.gid ? node : find(list(),mark);
+      if (!g) return finish(t,'대화가 다시 그려졌어요. 한 번 더 시도해 주세요.');
+      if(g.hasAttribute('data-cpb-fold')) return finish(t,'다른 유틸에서 이 턴을 접었어요. 대화를 펼친 뒤 다시 시도해 주세요.');
+      const sc=scroller(g), {top,bottom}=bounds(sc);
+      const y=top+Math.min(120,Math.max(20,(bottom-top)*0.23));
+      const before=g.getBoundingClientRect();
+      const outside=before.top>=bottom-8 || before.bottom<=top+8;
+      if (before.height && Math.abs(before.top-y)>3 && (adjusted===0 || (outside && adjusted===1 && i>=4))) {
+        sc.scrollTop+=before.top-y; adjusted++;
+      }
+      await sleep(150);
+      if(!valid(t)) return;
+      if (!g.isConnected || groupId(g)!==mark.gid) {steady=0;continue;}
+      const r=g.getBoundingClientRect(), view=bounds(sc);
+      const visible=r.bottom>view.top+8 && r.top<view.bottom-8 && r.height>0;
+      if(visible) {
+        steady=Math.abs(r.top-pos)<4?steady+1:1; pos=r.top;
+        if(steady<5) continue;
+        result=compareMark(mark,readGroup(g));
+        if(result==='exact'||result==='text') {
+          flash(g);
+          finish(t,result==='exact'?'도착했어요 · 메시지 ID와 본문 일치':'그룹과 본문 일치 · 개별 ID 미확인');
+          showArrival(t,mark);return;
+        }
+      } else steady=0;
+    }
+    if (!valid(t)) return;
+    if(result==='variant'||result==='changed') return finish(t,'같은 턴에 다른 답변이 보여요. 답변 비교나 저장본을 확인해 주세요.');
+    finish(t,'턴은 찾았지만 화면에서 본문을 확인하지 못했어요.');
+  }
+  // Only use the chat's own directional controls. Do not manipulate its cache,
+  // answer selector, composer, history requests or "send" controls.
+  const navIcons={up:'m12 6.87 8.09 8.08',down:'M20.09 8.3 12 16.4'};
+  const navNames={
+    up:/^(?:맨 위(?:로)?|첫 (?:메시지|대화)(?:로)?|처음으로|scroll to top)$/i,
+    down:/^(?:맨 아래(?:로)?|최신 (?:메시지|대화)(?:로)?|마지막 메시지로|scroll to bottom)$/i
+  };
+  function matchesNav(button,dir) {
+    if (!button?.isConnected || button.disabled || button.form || !button.closest('main') ||
+        button.closest('[data-message-group-id],form,aside,[role="dialog"],[role="menu"],[aria-disabled="true"],[hidden],[inert]')) return false;
+    const name=clean(button.getAttribute('aria-label')||button.title);
+    const icon=button.querySelector('svg path')?.getAttribute('d')?.replace(/\s+/g,' ').trim()||'';
+    if (!navNames[dir].test(name) && !icon.startsWith(navIcons[dir])) return false;
+    if (/전송|답변|삭제|보내기|send|delete|regenerate/i.test(name+' '+button.textContent)) return false;
+    const r=button.getBoundingClientRect(), style=getComputedStyle(button);
+    return r.width>0 && r.height>0 && style.visibility==='visible' && style.pointerEvents!=='none';
+  }
+  function control(dir) {
+    const buttons=[...document.querySelectorAll('main button:not([data-message-group-id] button)')].filter(b=>matchesNav(b,dir));
+    return buttons.length===1?buttons[0]:null;
+  }
+  // Oldest to newest, including when the list is a reversed flex column.
+  function ordered(groups) {
+    if (groups.length<2) return groups;
+    const a=groups[0], b=groups[groups.length-1];
+    const reversed=getComputedStyle(a.parentElement).flexDirection==='column-reverse';
+    return reversed || (a.getClientRects().length && b.getClientRects().length &&
+      a.getBoundingClientRect().top>b.getBoundingClientRect().top) ? groups.slice().reverse():groups;
+  }
+  let head=null;
+  function rememberHead(groups) {
+    if(!groups.length) return;
+    // Some builds keep both segments in the same list. Others replace the
+    // recent segment with the beginning. Remember the boundary before ^.
+    head={room:rid,join:groupId(groups[0]),tail:groupId(groups[groups.length-1]),since:performance.now()};
+  }
+  window.addEventListener('click',e=>{
+    if(!e.isTrusted || !room() || e.composedPath().includes(host)) return;
+    const b=e.target.closest?.('button');
+    if(!b) return;
+    sync();
+    if(matchesNav(b,'up') && !head) rememberHead(ordered(list()));
+    else if(matchesNav(b,'down')) head=null;
+  },true);
+  function seam(groups) {
+    if(!head || head.room!==rid) return null;
+    const at=groups.findIndex(g=>groupId(g)===head.join);
+    if(at===0) return null;
+    const count=at<0?groups.length:at;
+    return {boundary:at<0?null:groups[at],front:groups[count-1],count};
+  }
+  // Stay on the last real early message, even if the two ranges are
+  // separated by a tall spacer, a loading placeholder or late image layout.
+  function moveFront(sc,split,correct=false) {
+    const row=split.front;
+    if(!row?.isConnected) return;
+    const view=bounds(sc), h=view.bottom-view.top;
+    if(h<24) return;
+    const rect=row.getBoundingClientRect();
+    if(!rect.height) return;
+    if(correct && rect.bottom>view.top+h*0.25 && rect.bottom<=view.bottom+2) return;
+    const next=split.boundary?.getBoundingClientRect();
+    const gap=next?.height?next.top-rect.bottom:Infinity;
+    // Show the loader when it is adjacent. On a replacement list the
+    // scroller naturally clamps to the actual bottom.
+    const pad=gap>=0 && gap<h*0.34?Math.min(h*0.24,150)+gap:Math.min(96,h*0.18);
+    const delta=rect.bottom-(view.bottom-pad);
+    if(Math.abs(delta)>2) sc.scrollTop+=delta;
+  }
+  function navTask(route) {
+    clearFlash();
+    const t={room:rid,started:performance.now(),route,count:0,steps:0};
+    task=t;return t;
+  }
+  async function revealButton(t,dir,sc) {
+    let btn=control(dir);
+    if(btn) return btn;
+    if(sc.scrollHeight-sc.clientHeight<160) return null;
+    // The native arrows may appear only after leaving the edge.
+    const span=sc.scrollHeight-sc.clientHeight;
+    const offset=Math.min(span*0.5,Math.max(900,sc.clientHeight*1.6));
+    const rev=getComputedStyle(sc).flexDirection==='column-reverse';
+    const y=rev ? span+sc.scrollTop : sc.scrollTop;
+    if(y<offset || y>span-offset) edge(sc,true,y<offset?offset:span-offset);
+    for(let i=0;i<5 && valid(t);i++) {
+      await sleep(140);
+      if(!valid(t)) return null;
+      btn=control(dir);
+      if(btn) return btn;
+    }
+    return null;
+  }
+  async function startFromTop(t,mark,sc) {
+    const b=control('up');
+    // Do not pull the page away from a stalled loading edge to expose buttons.
+    if(!valid(t)||!b||!matchesNav(b,'up')) {t.arrow='↑ 미감지';return false;}
+    t.arrow='↑ 자동';
+    const groups=ordered(list());
+    if(!groups.length||find(groups,mark)) return false;
+    rememberHead(groups);
+    t.route='처음 이동'; $('msg').textContent='처음 대화를 여는 중…';
+    b.click();
+    // Give the native view time to change and finish smooth scrolling.
+    for(let i=0;i<24 && valid(t);i++) {
+      await sleep(180);
+      if(!valid(t)) return false;
+      const now=ordered(list());
+      if(find(now,mark)) return true;
+      if(now.length && seam(now)) {await sleep(320);return true;}
+    }
+    if(valid(t)) {head=null;t.route='위로 탐색';t.arrow='↑ 전환 미확인';}
+    return false;
+  }
+  async function unFold(t,mark,g) {
+    if(!g.matches('[data-cpb-fold],[data-cmu-fold]')) return g;
+    const sc=scroller(g);
+    $('msg').textContent='접힌 대화가 펼쳐지길 기다리는 중…';
+    edge(sc,true);
+    for(let i=0;i<10 && valid(t);i++){
+      await sleep(180); if(!valid(t)) return null;
+      const hit=find(list(),mark);
+      if(hit && !hit.matches('[data-cpb-fold],[data-cmu-fold]')) return hit;
+    }
+    return null;
+  }
+  // Explicit beginning mode never falls back to a full reverse walk. Arm the
+  // first-page boundary before the native click, and allow a real tap if the
+  // site's arrow cannot be triggered by this userscript.
+  async function early(t,mark,sc) {
+    if(head && seam(ordered(list()))) return true;
+    head=null;
+    t.route='초반 · ↑ 확인';
+    $('msg').textContent='크랙의 처음 이동 버튼을 확인하고 있어요.';
+    const btn=await revealButton(t,'up',sc);
+    if(!valid(t)) return false;
+    const initial=ordered(list());
+    if(find(initial,mark))return true;
+    if(!initial.length) return false;
+    const base=groupId(initial[0]);
+    let sent=false,manual=false;
+    if(btn && matchesNav(btn,'up')) {
+      rememberHead(initial);
+      t.arrow='↑ 자동';
+      btn.click();sent=true;
+    } else t.arrow='↑ 미감지';
+    const started=performance.now();
+    let armed=sent;
+    const onTap=event=>{
+      if(!valid(t)||!event.isTrusted||event.composedPath().includes(host)) return;
+      const target=event.target;
+      if(!(target instanceof Element) || target.closest('[data-message-group-id],textarea,input,form,aside,[role="dialog"]'))return;
+      if(!target.closest('button,[role=button],svg'))return;
+      const before=ordered(list());
+      if(before.length) {rememberHead(before); armed=true;manual=true;t.arrow='↑ 직접';}
+    };
+    window.addEventListener('pointerdown',onTap,true);
+    try {
+      while(valid(t) && performance.now()-started<16500) {
+        const now=ordered(list());
+        if(find(now,mark)) return true;
+        if(now.length && armed && seam(now) && (manual || groupId(now[0])!==base)) {
+          await sleep(400);return valid(t);
+        }
+        const help=!sent || performance.now()-started>3200;
+        t.route=help?'초반 · ↑ 대기':'초반 · 처음 열기';
+        $('msg').textContent=help?'크랙의 ↑ 버튼을 직접 한 번 눌러 주세요.':'처음 대화를 기다리는 중…';
+        $('bar').classList.toggle('manual',help);
+        await sleep(230);
+      }
+      return false;
+    } finally {
+      window.removeEventListener('pointerdown',onTap,true);
+      if(task===t) $('bar').classList.remove('manual');
+    }
+  }
+  // A second normal jump from a first-page segment needs a fresh recent
+  // segment. Never walk the gap page by page or switch right back to ↑.
+  async function returnForJump(t,mark,sc,groups) {
+    const before=head;
+    const anchor=groupId(groups[0]);
+    t.route='최신에서 찾기';
+    $('msg').textContent='최신 대화로 돌아가는 중…';
+    const down=await revealButton(t,'down',sc);
+    if(!valid(t)) return false;
+    if(find(list(),mark)) {t.arrow='목표 발견';return true;}
+    if(!down || !matchesNav(down,'down')) {
+      t.arrow='↓ 미감지';
+      return false;
+    }
+    t.arrow='↓ 자동';
+    const start=performance.now();
+    down.click();
+    let previous='',stable=0;
+    while(valid(t) && performance.now()-start<8500) {
+      await sleep(300);
+      if(!valid(t)) return false;
+      const rows=ordered(list()), tail=rows[rows.length-1];
+      t.count=rows.length;
+      if(!tail) {stable=0;continue;}
+      const id=groupId(tail);
+      // In joined lists the last ID may already be present before the click.
+      // Require either a changed first page or actual arrival at the bottom.
+      const parent=scroller(tail);
+      const gap=getComputedStyle(parent).flexDirection==='column-reverse'
+        ? Math.abs(parent.scrollTop)
+        : Math.abs(parent.scrollHeight-parent.clientHeight-parent.scrollTop);
+      const recent=before.tail===id || rows.some(g=>groupId(g)===before.tail);
+      const reset=groupId(rows[0])!==anchor && !rows.some(g=>groupId(g)===anchor);
+      const ready=recent && (reset || gap<6);
+      stable=ready?(previous===id?stable+1:1):0;
+      previous=id;
+      if(find(rows,mark) && !ready) {t.arrow='목표 발견';return true;}
+      if(stable>=3) {
+        // A retained first segment would make edge(sc,true) point at the
+        // wrong page. Only proceed if the jump is already possible there.
+        if(!reset && seam(rows) && !find(rows,mark)) continue;
+        head=null;
+        return true;
+      }
+    }
+    return false;
+  }
+  async function jump(mark,fromStart=false) {
+    sync(); if(!rid || mark.room!==rid || task) return;
+    const t=navTask('현재 목록');
+    show('jump','저장한 턴 찾는 중…');
+    const visited=new Set();
+    let resumed=false,firstSteps=0,recovery=false,recoverySteps=0;
+    const checked=new Set();
+    let moved=t.started,tried=false,firstCount=0,emptySince=0,lastPaint=-1;
+    try {
+      while(valid(t)) {
+        const groups=ordered(list()), now=performance.now();
+        t.count=groups.length;
+        const hit=find(groups,mark);
+        if(hit) {
+          const target=await unFold(t,mark,hit);
+          if(!valid(t)) return;
+          if(!target) return finish(t,'다른 확프에서 대화를 접어 두었어요. 펼친 뒤 다시 시도해 주세요.');
+          await land(t,mark,target);return;
+        }
+        if(fromStart && !recovery && (now-t.started>35000 || t.steps>=16))
+          return finish(t,'초반 구간에서 찾지 못했어요. 중간이나 최근 턴은 이 턴으로 가기를 이용해 주세요.');
+        if(now-t.started>180000 || t.steps>=180) return finish(t,'탐색 한도에 도달했어요. 다시 누르면 이어서 찾아요.');
+        if(!groups.length) {
+          emptySince ||= now;
+          if(now-emptySince>7500) return finish(t,'채팅 목록을 읽지 못했어요. 방이 열린 뒤 다시 눌러 주세요.');
+          await sleep(300);continue;
+        }
+        emptySince=0;
+        const sc=scroller(groups[0]);
+        if(!fromStart && !tried && !firstCount && head && seam(groups)) {
+          tried=true;
+          const ready=await returnForJump(t,mark,sc,groups);
+          if(!valid(t))return;
+          if(!ready) return finish(t,'최신 대화로 돌아가지 못했어요. 크랙의 ↓ 버튼을 누른 뒤 다시 시도해 주세요.');
+          moved=performance.now();
+          resumed=true;
+          continue;
+        }
+        if(!firstCount) firstCount=groups.length;
+        if(fromStart && !tried) {
+          tried=true;
+          const opened=await early(t,mark,sc);
+          if(!valid(t))return;
+          if(!opened) {
+            head=null;
+            return finish(t,'첫 대화가 열렸는지 확인할 수 없어 멈췄어요.');
+          }
+          moved=performance.now();
+          continue;
+        }
+        const split=seam(groups);
+        if(head && !split && now-head.since>6000) head=null;
+        if(fromStart && !resumed && !split) return finish(t,'초반 대화의 시작점을 확인하지 못했어요.');
+        // Advance once per new page edge, never on count changes at the
+        // opposite end or when the same two groups alternate during layout.
+        const sig=split?'head:'+groupId(split.front):'older:'+groupId(groups[0]);
+        const fresh=!visited.has(sig);
+        if(fresh) {
+          if(recovery && ++recoverySteps>20)
+            return finish(t,'최신 쪽에서 20번 더 불러왔지만 찾지 못했어요. 저장본을 확인해 주세요.');
+          if(split && ++firstSteps>16)
+            return finish(t,'초반 구간을 다 확인했어요. 최근 턴은 ‘이 턴으로 가기’를 다시 눌러 주세요.');
+          visited.add(sig);moved=now;t.steps++;
+        }
+        const still=now-moved;
+        if(!tried && !head && (groups.length-firstCount>=60 || t.steps>=5 || still>3500)) {
+          tried=true;
+          const opened=await startFromTop(t,mark,sc);
+          if(!valid(t))return;
+          if(opened || !fresh) continue;
+          if(find(list(),mark))continue;
+        }
+        t.route=split?'처음부터':recovery?'최신에서 재탐색':resumed?'최신에서 찾기':'위로 탐색';
+        const elapsed=Math.floor((now-t.started)/1000);
+        if(fresh || lastPaint!==elapsed) {
+          lastPaint=elapsed;
+          $('msg').textContent=t.route+' · 목록 '+groups.length+'개 · '+elapsed+'초'+(still>2500?' · 로딩 대기':'');
+        }
+        if(fresh) {
+          if(split) moveFront(scroller(split.front),split); else edge(sc,true);
+        } else if(split && !resumed && still>5500) {
+          // One change of direction only. Verify the native ↓ actually
+          // restored the recent list before loading any more pages.
+          const earlyCount=split.count;
+          tried=true;
+          const ready=await returnForJump(t,mark,sc,groups);
+          if(!valid(t)) return;
+          if(!ready) {
+            const current=ordered(list()), visible=seam(current);
+            if(visible && visible.front) moveFront(scroller(visible.front),visible,true);
+            return finish(t,'초반 '+earlyCount+'개에서 멈췄어요. 크랙의 ↓ 버튼으로 돌아간 뒤 이 턴으로 가기를 눌러 주세요.');
+          }
+          resumed=recovery=true;
+          t.route='최신에서 재탐색';
+          t.arrow='초반 '+earlyCount+'개 → '+(t.arrow||'최신');
+          visited.clear();moved=performance.now();lastPaint=-1;
+          continue;
+        } else if(split && still>1100 && !checked.has(sig)) {
+          // At most one correction, only if the last row drifted off screen.
+          checked.add(sig);
+          moveFront(scroller(split.front),split,true);
+        } else if(still>16000) {
+          return finish(t,'16초 동안 대화가 더 로딩되지 않았어요.'+(recovery?' 양쪽 탐색을 마쳤어요. 저장본은 그대로예요.':!split?' 초반 턴은 ‘초반부터 찾기’를 이용해 주세요.':''));
+        }
+        await sleep(fresh?390:still>2500?800:480);
+      }
+    } catch { finish(t,'탐색 중 화면이 바뀌었어요. 다시 시도해 주세요.'); }
+    finally { if(task===t) {task=null;sync();show('idle');} }
+  }
+  async function latest() {
+    sync();if(!rid || task) return;
+    const initial=ordered(list());
+    if(!initial.length) return panel('채팅 본문이 보일 때 다시 눌러 주세요.');
+    const t=navTask('최신 복귀');
+    show('jump','최신 대화로 이동 중…');
+    try {
+      const sc=scroller(initial[initial.length-1]);
+      const button=await revealButton(t,'down',sc);
+      if(!valid(t)) return;
+      const used=!!button && matchesNav(button,'down');
+      const knownTail=head?.tail;
+      if(used) {button.click();await sleep(550);}
+      let lastId='',stable=0,changes=0,lastHeight=0;
+      while(valid(t) && performance.now()-t.started<12000) {
+        const groups=ordered(list()), end=groups[groups.length-1];
+        if(!end) {await sleep(240);continue;}
+        t.count=groups.length;
+        const parent=scroller(end), id=groupId(end);
+        if(lastId && id!==lastId) changes++;
+        if(id!==lastId || lastHeight!==parent.scrollHeight) edge(parent,false);
+        await sleep(260);
+        if(!valid(t))return;
+        const height=parent.scrollHeight;
+        const dist=getComputedStyle(parent).flexDirection==='column-reverse' ?
+          Math.abs(parent.scrollTop):Math.abs(height-parent.clientHeight-parent.scrollTop);
+        if(id===lastId && lastHeight===height && dist<5 && end.isConnected && end.getClientRects().length) stable++;
+        else stable=0;
+        lastId=id;lastHeight=height;
+        if(stable>=4) {
+          const check=ordered(list());
+          if(!check.length || groupId(check[check.length-1])!==id) {stable=0;continue;}
+          if(knownTail && !check.some(g=>groupId(g)===knownTail)) {
+            if(!changes && performance.now()-t.started>5200) break;
+            continue;
+          }
+          head=null;
+          return finish(t,used?'크랙 아래 버튼으로 이동했어요.':'불러온 대화의 끝에 도착했어요. 최신 여부는 확인해 주세요.');
+        }
+        if(changes>=12)break;
+      }
+      if(valid(t))finish(t,'최신 대화를 확인하지 못했어요. 크랙의 아래 화살표를 직접 눌러 주세요.');
+    } catch { finish(t,'최신 이동이 멈췄어요. 크랙의 아래 화살표를 직접 눌러 주세요.'); }
+    finally { if(task===t){task=null;sync();show('idle');} }
+  }
+  function cancel() {
+    if(task && rid===room()) {
+      $('lastMove').textContent='최근 탐색 · '+((performance.now()-task.started)/1000).toFixed(1)+'초 · '+task.route+' · 목록 '+task.count+'개 · 취소';
+      $('lastMove').hidden=false;
+    }
+    task=null; show('idle');
+  }
+  $('cancel').onclick=cancel;
+  $('pick').onclick=()=>{sync();
+    if(!rid) return;
+    if(!list().length) return panel('이 방의 메시지 목록을 찾지 못했어요. 대화가 표시된 뒤 다시 눌러 주세요.');
+    show('pick','저장할 답변의 본문을 눌러 주세요.');};
+  $('latest').onclick=latest;
+  window.addEventListener('click',capture,true);
+  window.addEventListener('keydown',e=>{
+    if(e.key!=='Escape'||mode==='idle'||e.isComposing)return;
+    if(mode==='edit')$('editor').querySelector('.row button')?.click();
+    else cancel();
+  },true);
+  window.addEventListener('popstate',sync);
+  window.addEventListener('pagehide',cancel);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){hideArrival();if(task)cancel();}});
+  window.addEventListener('storage',e=>{if(e.key===linesKey) readLines(); if(mode==='panel' && e.key===key(rid)) panel();});
+  show('idle');
+  return {sync,reflect,busy:()=>!!task,open:()=>panel(),leave:()=>{
+    if(mode==='panel'||mode==='edit'||mode==='pick'||mode==='notice'||task)cancel();
+    reflect();
+  }};
+})(panel);
+
+// One-time notice, limited to this release. No recurring update prompt.
+let pmReleaseShown=false;
+function pmReleaseNotice(){
+  if(pmReleaseShown||!room()||document.hidden)return;
+  const seen=PREFIX+'release-seen:2.1.0';
+  try{if(localStorage.getItem(seen)){pmReleaseShown=true;return;}}catch{}
+  if(!chatComposer())return;
+  pmReleaseShown=true;
+  try{localStorage.setItem(seen,'1');}catch{}
+  const host=document.createElement('div');host.id='pm-release-210';
+  host.style.cssText='all:initial;position:fixed;inset:0;z-index:2147483647;display:block';
+  const ui=host.attachShadow({mode:'open'});
+  ui.innerHTML=`<style>
+  :host{font:14px/1.6 system-ui,-apple-system,sans-serif;color:#f3eafa;word-break:keep-all}
+  *{box-sizing:border-box}
+  .shade{position:absolute;inset:0;background:#11101ab3;display:grid;place-items:center;padding:14px}
+  .notice{font:14px/1.6 system-ui,-apple-system,sans-serif;color:#f3eafa;word-break:keep-all;position:relative;width:min(100%,420px);max-height:calc(100dvh - 28px);overflow:auto;background:#2c253b;border:1px solid #8e75b0;border-radius:22px;padding:23px 20px 16px;box-shadow:0 16px 60px #120d1c80;overscroll-behavior:contain}
+  .eyebrow{font-size:10px;letter-spacing:2.2px;color:#c2a9df}
+  .brand{font-size:22px;font-weight:650;color:#f3eafa}.version{font-size:11px;color:#cebae9;margin-top:2px}
+  h2{font-size:19px;margin:18px 0 8px;color:#f4e6ff}p{color:#d7c9e7;font-size:13px;margin:8px 0 12px}
+  ul{padding:0;list-style:none;margin:15px 0}li{padding:8px 10px;border:1px solid #59496e;border-radius:9px;margin:5px 0;color:#e4d6f5;background:#383047;font-size:13px}
+  button{font:inherit;color:#f9eeff;cursor:pointer;border:1px solid #a78bc9;background:#8063a4;border-radius:12px;min-height:44px;touch-action:manipulation}
+  .ok{width:100%;font-weight:700;margin-top:6px}.x{position:absolute;right:12px;top:12px;min-height:34px;width:34px;background:transparent;border:0;font-size:20px}.foot{text-align:center;color:#c4addf;font-size:11px;margin-top:9px}
+  button:focus-visible{outline:2px solid #ead5ff;outline-offset:2px}
+  </style><div class="shade"><section class="notice" role="dialog" aria-modal="true" aria-labelledby="pm-release-title">
+  <button class="x" aria-label="업데이트 안내 닫기">×</button><div class="eyebrow">MY LITTLE ARCHIVE</div><div class="brand">Pocket Memo ♡</div><div class="version">ver. 2.1.0 UPDATE</div>
+  <h2 id="pm-release-title">🔖 소중한 순간을 간직해요!</h2>
+  <p>그남과 함께한 잊고 싶지 않은 대사와 장면들. 이제 포켓메모에 북마크로 간직해 보세요. ♡</p>
+  <ul><li>✦ 북마크 기능 추가</li><li>✦ 추억 속 장면으로 이동</li><li>✦ 메모·달력·체크리스트 연동</li></ul>
+  <p>북마크 이용 안내에서 상세 사용법과 조아바 등록 방법을 확인해 주세요!</p>
+  <button class="ok">확인했어요 ♡</button><div class="foot">Only 랙시 ✧</div>
+  </section></div>`;
+  const previous=document.activeElement;
+  function close(){window.removeEventListener('keydown',keyHandler,true);host.remove();if(previous?.isConnected)previous.focus?.({preventScroll:true});}
+  function keyHandler(e){
+    if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close();}
+    if(e.key==='Tab'){e.preventDefault();const a=ui.querySelector('.x'),b=ui.querySelector('.ok');(ui.activeElement===a?b:a).focus();}
+  }
+  ui.querySelector('.ok').onclick=close;ui.querySelector('.x').onclick=close;
+  document.documentElement.appendChild(host);
+  window.addEventListener('keydown',keyHandler,true);ui.querySelector('.ok').focus({preventScroll:true});
+}
+
+data=read(current);calLoad();checkLoad();render();pcRenderWidget();checkRenderSeparateWidget();
+pmReleaseNotice();pm2Decorate();pm2RestoreColorControls();pm2CheckUpdates();setInterval(changeRoom,250);window.addEventListener('popstate',changeRoom);window.addEventListener('hashchange',changeRoom);
+})();
