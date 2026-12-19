@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pocket Memo 💜
 // @namespace    pocket-memo-independent
-// @version      2.1.3
+// @version      2.1.4
 // @updateURL    https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @downloadURL  https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @icon         https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo-icon.png
@@ -447,6 +447,38 @@ function launcherEditing(){const e=document.activeElement;return !!(e&&(e.matche
 function launcherRectFits(r,b){return r.width>0&&r.height>0&&r.left>=b.left-1&&r.top>=b.top-1&&r.right<=b.left+b.width+1&&r.bottom<=b.top+b.height+1;}
 function persistLauncherPosition(p){try{localStorage.setItem(launcherKey,JSON.stringify(p))}catch{}}
 function chatComposer(){return [...document.querySelectorAll('.__chat_input_textarea[contenteditable=true],.tiptap.ProseMirror[contenteditable=true],[contenteditable=true][data-placeholder*=메시지],textarea[placeholder*=메시지]')].find(e=>e.getClientRects().length&&!root.contains(e)&&!e.closest('[role=dialog]'))}
+// Protect the *rendered* composer shell, including its top HUD, send row,
+ // and the band beneath a bottom-docked composer. Never modify native layers.
+function pmComposerCover(){
+ const v=launcherVisibleBounds(),c=chatComposer();
+ if(!c)return {rect:null,nodes:[]};
+ // Scene Controller's collapsed shell is visually absent; protect only
+ // its actual visible reopen pill, rather than the hidden textarea.
+ if(c.closest('[data-scene-folded]')){
+   const pill=document.querySelector('.scene-write-pill');
+   if(!pill||getComputedStyle(pill).visibility==='hidden'||!pill.getClientRects().length)return {rect:null,nodes:[]};
+   const r=pill.getBoundingClientRect();
+   return {rect:{top:r.top-8,left:r.left-8,right:r.right+8,bottom:r.bottom+8},nodes:[pill]};
+ }
+ const cr=c.getBoundingClientRect(),nodes=[c];
+ let top=cr.top,left=cr.left,right=cr.right,bottom=cr.bottom;
+ const maxHeight=Math.max(cr.height,Math.min(v.height*.76,Math.max(280,cr.height+300)));
+ for(let e=c.parentElement,i=0;e&&e!==document.body&&e!==document.documentElement&&i<12;e=e.parentElement,i++){
+   // The conversation's common ancestor is not an input overlay.
+   if(e.matches('main,[role="log"],[data-message-group-id]')||e.querySelector('[data-message-group-id]'))break;
+   const r=e.getBoundingClientRect(),st=getComputedStyle(e);
+   if(!r.width||!r.height||r.height>maxHeight||st.display==='none'||st.visibility==='hidden')break;
+   if(r.width+2<cr.width||r.height+2<cr.height)continue;
+   nodes.push(e);top=Math.min(top,r.top);left=Math.min(left,r.left);right=Math.max(right,r.right);bottom=Math.max(bottom,r.bottom);
+ }
+ if(bottom<=v.top||top>=v.top+v.height||right<=v.left||left>=v.left+v.width)return {rect:null,nodes};
+ // Cover the entire lower chat band if the composer is docked near the
+ // viewport bottom. This includes adjacent HUD and safe-area controls.
+ const docked=bottom>=v.top+v.height-Math.max(44,Math.min(90,v.height*.14));
+ if(docked){left=v.left;right=v.left+v.width;bottom=v.top+v.height;}
+ return {rect:{top:top-8,left:left-8,right:right+8,bottom:bottom+8},nodes};
+}
+function pmRectIntersects(a,b){return !!b&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;}
 function chatAnchor(c){let best=c;const cr=c.getBoundingClientRect();for(let e=c.parentElement,i=0;e&&i<12;e=e.parentElement,i++){const r=e.getBoundingClientRect(),st=getComputedStyle(e);if(r.height>Math.max(420,cr.height+260)||r.width>cr.width+120)break;if(r.width>=cr.width&&r.height>=cr.height){best=e;if(parseFloat(st.borderTopWidth)>0&&parseFloat(st.borderRadius)>4)return e;}}return best;}
 function pmLauncherMenuRect(e){if(!e?.isConnected||root.contains(e)||e.closest('[hidden],[inert],[aria-hidden="true"],[data-state="closed"]'))return null;const st=getComputedStyle(e);if(st.display==='none'||st.visibility!=='visible'||Number(st.opacity)===0||st.pointerEvents==='none')return null;const r=e.getBoundingClientRect(),w=document.documentElement.clientWidth||innerWidth,h=document.documentElement.clientHeight||innerHeight;if(Math.min(r.right,w)-Math.max(r.left,0)<24||Math.min(r.bottom,h)-Math.max(r.top,0)<24)return null;return r;}
 function pmLauncherMenuOpen(){const html=document.documentElement,w=html.clientWidth||innerWidth;
@@ -677,7 +709,7 @@ const pcCss=document.createElement('style');pcCss.textContent=`#pm-panel .pc-swi
 
 
 /* Pocket Memo 2.0 visual shell. Original memo/calendar/checklist logic and keys remain intact. */
-const pm2Version='2.1.3';
+const pm2Version='2.1.4';
 const pm2Css=document.createElement('style');
 pm2Css.textContent=`
 #pm-panel{--p2-bg:#211e2d;--p2-surface:#2b2739;--p2-card:#332e43;--p2-line:#49415a;--p2-text:#f4effb;--p2-muted:#b4a9c5;--p2-accent:#9c7cc7;top:4vh!important;right:4vw!important;left:auto!important;bottom:auto!important;width:min(900px,92vw)!important;height:min(790px,92dvh);max-height:92dvh!important;min-width:min(350px,90vw);min-height:300px;resize:both;overflow:auto!important;padding:18px!important;background:var(--p2-bg)!important;color:var(--p2-text)!important;border:1px solid #5b4c74!important;border-radius:20px!important;box-shadow:0 24px 80px #0009!important;scrollbar-color:#67547d transparent}
@@ -1158,7 +1190,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
       <label class="toggle"><input type="checkbox" id="shortcut">채팅 화면에 북마크 아이콘 표시</label>
       <small>아이콘은 끌어서 옮길 수 있어요. 서사컨트롤러로 입력창을 확대해 작성하는 동안에는 북마크 버튼을 잠시 숨기고, 입력창이 줄어들면 다시 표시해요.</small>
       <label class="toggle"><input type="checkbox" id="replyButtons">AI 답변에 빠른 저장 버튼 표시</label>
-      <small>AI 답변의 작은 북마크를 누르면 저장되고, 한 번 더 누르면 저장 해제돼요. 개인 메모·대표 문장·상단 고정이 있는 북마크는 확인 후 해제해요. 해제 직후 실행 취소할 수 있어요. 버튼을 안전하게 배치할 수 없는 답변에는 표시하지 않아요. 기본 OFF예요.</small>
+      <small>AI 답변의 작은 북마크를 누르면 저장되고, 한 번 더 누르면 저장 해제돼요. 개인 메모·대표 문장·상단 고정이 있는 북마크는 확인 후 해제해요. 해제 직후 실행 취소할 수 있어요. 입력창·HUD 등의 화면 요소와 겹치는 버튼은 숨겨요. 스크롤 중 잠시 숨겼다가 멈추면 안전한 위치의 버튼만 표시해요. 기본 OFF예요.</small>
       <div class="row"><button id="export">북마크 백업</button><button id="restore">북마크 복원</button></div>
       <input type="file" id="file" hidden accept=".json,application/json">
       <small>이 방의 북마크와 개인 메모만 백업해요. 복원할 때 기존 항목은 유지해요. 백업 파일에 대화 원문이 포함돼요.</small>
@@ -1203,7 +1235,17 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   function place(x,y) {
     const b=launcherVisibleBounds();
     const pt={x:Math.max(b.left+4,Math.min(b.left+b.width-44,x)),y:Math.max(b.top+4,Math.min(b.top+b.height-44,y))};
-    quick.style.left=pt.x+'px';quick.style.top=pt.y+'px';return pt;
+    const guard=pmComposerCover().rect;
+    const overlaps=()=>pmRectIntersects({left:pt.x,top:pt.y,right:pt.x+39,bottom:pt.y+39},guard);
+    if(overlaps())pt.y=Math.max(b.top+4,Math.min(pt.y,guard.top-43));
+    // A very tall overlay may leave no usable space. Keep the chosen
+    // position in storage; this temporary correction is not persisted.
+    const hidden=overlaps()?'hidden':'';
+    if(quick.style.visibility!==hidden)quick.style.visibility=hidden;
+    const xx=pt.x+'px',yy=pt.y+'px';
+    if(quick.style.left!==xx)quick.style.left=xx;
+    if(quick.style.top!==yy)quick.style.top=yy;
+    return pt;
   }
   function resetPoint(){
     let pos;try{pos=JSON.parse(localStorage.getItem(xyKey()))}catch{}
@@ -1216,6 +1258,10 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     if(expanded!==sceneExpansionActive){sceneExpansionActive=expanded;scheduleReplyScan();}
     const hide=!(shortcut&&rid&&!panelOpen&&mode==='idle'&&!expanded&&launcher.style.display!=='none'&&launcher.style.visibility!=='hidden');
     if(quick.hidden!==hide){quick.hidden=hide;if(!hide)resetPoint();else drag=null;}
+    else if(!hide&&!drag)resetPoint();
+    // Low-frequency fallback for position-only changes (CSS animation,
+    // virtualized rows, keyboard or a third-party HUD without resize events).
+    if(replyEnabled&&buttons.size&&!replyMotionTimer&&Date.now()-replySafetyAt>850)scheduleReplySafety();
   }
   // Immediate response to focus/blur-driven expansion; the existing room
   // visibility sync also recovers if the site's composer is replaced.
@@ -1863,12 +1909,13 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   // They occupy no layout space and do not follow viewport coordinates.
   const replyKey='pocket-archive:reply-buttons:test-v1';
   let replyEnabled=false,replyTimer=0,replyFrame=0,replyObserver=null,replyMutation=null,replyResize=null;
+  let replySafetyFrame=0,replyMotionTimer=0,replySafetyAt=0,replyGuardResize=null,replyGuardNodes=new Set();
   try{replyEnabled=localStorage.getItem(replyKey)==='1'}catch{}
   const quickAnchor='data-pm-quick-anchor',quickHost='data-pm-quick-host';
   const quickStyle=document.createElement('style');
-  quickStyle.textContent='[data-pm-quick-anchor]{position:relative!important}html:has([data-scene-comfort="expanded"]) [data-pm-quick-host]{visibility:hidden!important;pointer-events:none!important}';
+  quickStyle.textContent='[data-pm-quick-anchor]{position:relative!important}html:has([data-scene-comfort="expanded"]) [data-pm-quick-host]{opacity:0!important;pointer-events:none!important}';
   document.documentElement.append(quickStyle);
-  const quickCSS='<style>button{all:initial;position:absolute;right:0;bottom:0;pointer-events:auto;display:grid;place-items:center;width:34px;height:34px;cursor:pointer;touch-action:manipulation;box-sizing:border-box;color:#ae97ce;-webkit-tap-highlight-color:transparent;background:transparent;border:0;box-shadow:none}button:focus-visible{outline:1px solid #ae97ce;border-radius:6px}button:hover{color:#c8b4e9}button i{display:block;width:13px;height:17px;background:currentColor;clip-path:polygon(evenodd,0 0,100% 0,100% 100%,50% 74%,0 100%,0 0,13% 11%,13% 79%,50% 60%,87% 79%,87% 11%,13% 11%)}button[data-saved="true"]{color:#c9a4f4}button[data-saved="true"] i{clip-path:polygon(0 0,100% 0,100% 100%,50% 74%,0 100%)}</style>';
+  const quickCSS='<style>button{all:initial;position:absolute;right:0;bottom:0;pointer-events:auto;display:grid;place-items:center;width:34px;height:34px;cursor:pointer;touch-action:manipulation;box-sizing:border-box;color:#ae97ce;-webkit-tap-highlight-color:transparent;background:transparent;border:0;box-shadow:none}button:focus-visible{outline:1px solid #ae97ce;border-radius:6px}button:hover{color:#c8b4e9}button i{display:block;width:13px;height:17px;background:currentColor;clip-path:polygon(evenodd,0 0,100% 0,100% 100%,50% 74%,0 100%,0 0,13% 11%,13% 79%,50% 60%,87% 79%,87% 11%,13% 11%)}button[data-saved="true"]{color:#c9a4f4}button[data-saved="true"] i{clip-path:polygon(0 0,100% 0,100% 100%,50% 74%,0 100%)}:host([data-pm-occluded]) button{visibility:hidden!important;pointer-events:none!important}</style>';
   const observed=new Set(),visible=new Set(),buttons=new Map();
   let replyCache=null,replyCacheRoom='',replyMatches=new WeakMap(),replyRoles=new WeakMap(),unsafeAnchors=new WeakSet();
   function removeReply(g){
@@ -1879,6 +1926,8 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   function clearReplyButtons(){for(const g of [...buttons.keys()])removeReply(g);}
   function stopReplyTracking(){
     clearTimeout(replyTimer);replyTimer=0;cancelAnimationFrame(replyFrame);replyFrame=0;
+    clearTimeout(replyMotionTimer);replyMotionTimer=0;cancelAnimationFrame(replySafetyFrame);replySafetyFrame=0;
+    replyGuardResize?.disconnect();replyGuardResize=null;replyGuardNodes.clear();
     replyObserver?.disconnect();replyMutation?.disconnect();replyResize?.disconnect();
     replyObserver=replyMutation=replyResize=null;observed.clear();visible.clear();
     replyMatches=new WeakMap();replyRoles=new WeakMap();unsafeAnchors=new WeakSet();clearReplyButtons();
@@ -1900,7 +1949,8 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
       if(getComputedStyle(g).position==='static'){g.removeAttribute(quickAnchor);return null;}
     }
     const h=document.createElement('span');h.setAttribute(quickHost,'');
-    h.style.cssText='all:initial!important;position:absolute!important;display:block!important;right:0!important;bottom:0!important;width:0!important;height:0!important;pointer-events:none!important;overflow:visible!important;z-index:1!important';
+    h.style.cssText='all:initial!important;position:absolute!important;display:block!important;right:0!important;bottom:0!important;width:0!important;height:0!important;pointer-events:none!important;overflow:visible!important;z-index:auto!important';
+    h.setAttribute('data-pm-occluded','');
     const ui=h.attachShadow({mode:'open'});ui.innerHTML=quickCSS;
     const b=document.createElement('button');b.type='button';b.title='답변 북마크';
     const glyph=document.createElement('i');glyph.setAttribute('aria-hidden','true');b.append(glyph);
@@ -1986,6 +2036,9 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   }
   function saveReply(g,b){
     if(!replyEnabled||pmSceneExpanded()||mode!=='idle'||panelOpen||task||!rid||rid!==room()||!allowedReply(g,true))return;
+    const entry=buttons.get(g);
+    // Never save an answer from an invisible or stale control under an overlay.
+    if(!entry||entry.b!==b||entry.host.hasAttribute('data-pm-occluded')||replyMotionTimer||!replyButtonSafe(g,entry,pmComposerCover().rect))return;
     const info=readGroup(g);
     if(!info){quickStatus('답변이 끝난 뒤 다시 눌러 주세요');return;}
     try{
@@ -2066,6 +2119,64 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     if(content.some(a=>overlap(a)))return null;
     return {right:(right-x-width)/scaleX,bottom:(bottom-y-height)/scaleY,height:height/scaleY,watch:controls.map(c=>c.el)};
   }
+  // A reply may be visible to IntersectionObserver while its footer is
+  // behind a fixed composer. Test the actual bookmark hit area instead.
+  function replyButtonSafe(g,entry,guard){
+    if(!g.isConnected||!entry.host.isConnected)return false;
+    const r=entry.b.getBoundingClientRect(),v=launcherVisibleBounds();
+    if(r.width<12||r.height<12||r.left<v.left+1||r.top<v.top+1||r.right>v.left+v.width-1||r.bottom>v.top+v.height-1||pmRectIntersects(r,guard))return false;
+    // Reject clipping and foreign UI (header, arrows, sidebar, popup, HUD).
+    // The native message must own each sampled point behind our button.
+    const inset=Math.min(3,r.width/4,r.height/4);
+    const xs=[r.left+inset,(r.left+r.right)/2,r.right-inset],ys=[r.top+inset,(r.top+r.bottom)/2,r.bottom-inset];
+    for(const [x,y] of [[xs[1],ys[1]],[xs[0],ys[0]],[xs[2],ys[0]],[xs[0],ys[2]],[xs[2],ys[2]]]){
+      const stack=document.elementsFromPoint(x,y);
+      const first=stack.find(el=>el!==entry.host&&!el.hasAttribute(quickHost));
+      if(!first||!g.contains(first)||first.closest('button,a[href],[role="button"]'))return false;
+      // An external fixed/sticky layer underneath the message's stacking
+      // context is also off limits, regardless of its z-index.
+      for(const el of stack){
+        if(g.contains(el)||el.contains(g)||el.hasAttribute(quickHost))continue;
+        for(let n=el,i=0;n&&!n.contains(g)&&i<12;n=n.parentElement,i++){
+          if(/^(fixed|sticky)$/.test(getComputedStyle(n).position))return false;
+        }
+      }
+    }
+    return true;
+  }
+  function setQuickOccluded(entry,hide){
+    if(entry.host.hasAttribute('data-pm-occluded')!==hide)entry.host.toggleAttribute('data-pm-occluded',hide);
+  }
+  function hideQuickControls(){for(const entry of buttons.values())setQuickOccluded(entry,true);}
+  function replySafety(){
+    replySafetyFrame=0;replySafetyAt=Date.now();
+    if(!buttons.size)return;
+    if(replyMotionTimer||pmSceneExpanded()||document.hidden||mode!=='idle'||panelOpen||task){hideQuickControls();return;}
+    const {rect,nodes}=pmComposerCover();
+    if('ResizeObserver' in window){
+      if(!replyGuardResize)replyGuardResize=new ResizeObserver(scheduleReplySafety);
+      const next=new Set(nodes);
+      for(const el of replyGuardNodes)if(!next.has(el))replyGuardResize.unobserve(el);
+      for(const el of next)if(!replyGuardNodes.has(el))replyGuardResize.observe(el);
+      replyGuardNodes=next;
+    }
+    // Read all visible rectangles before changing our own styles.
+    const results=[...buttons].map(([g,entry])=>({entry,hide:!replyButtonSafe(g,entry,rect),r:entry.b.getBoundingClientRect()}));
+    // Virtualization can briefly put two rows on top of one another.
+    // Never leave two bookmark hit zones over the same screen pixels.
+    const safe=results.filter(x=>!x.hide);
+    for(let i=0;i<safe.length;i++)for(let j=i+1;j<safe.length;j++)if(pmRectIntersects(safe[i].r,safe[j].r)){safe[i].hide=true;safe[j].hide=true;}
+    for(const {entry,hide} of results)setQuickOccluded(entry,hide);
+  }
+  function scheduleReplySafety(){if(buttons.size&&!replySafetyFrame)replySafetyFrame=requestAnimationFrame(replySafety);}
+  function replyOnMotion(){
+    if(!replyEnabled||!replyObserver||mode!=='idle'||panelOpen||task)return;
+    // No per-scroll DOM scans or geometry reads. During inertial scrolling,
+    // suspend hit areas, then restore only the safe ones after settling.
+    hideQuickControls();
+    clearTimeout(replyMotionTimer);
+    replyMotionTimer=setTimeout(()=>{replyMotionTimer=0;scheduleReplySafety();},130);
+  }
   function drawReplyButtons(){
     replyFrame=0;
     if(!replyEnabled||pmSceneExpanded()||!rid||rid!==room()||mode!=='idle'||panelOpen||task||document.hidden){clearReplyButtons();return;}
@@ -2098,6 +2209,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
       keep.add(g);
     }
     for(const g of [...buttons.keys()])if(!keep.has(g))removeReply(g);
+    scheduleReplySafety();
   }
   function scheduleReplyDraw(){if(!replyFrame)replyFrame=requestAnimationFrame(drawReplyButtons);}
   function scanReplies(){
@@ -2108,12 +2220,13 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
       replyObserver=new IntersectionObserver(entries=>{for(const e of entries){if(e.isIntersecting)visible.add(e.target);else visible.delete(e.target);}scheduleReplyDraw();});
       if('ResizeObserver' in window)replyResize=new ResizeObserver(()=>scheduleReplyDraw());
       replyMutation=new MutationObserver(records=>{
-        let structural=false,changed=false;
+        let structural=false,changed=false,overlayChanged=false;
         for(const r of records){
           const target=r.target.nodeType===1?r.target:r.target.parentElement;
           if(target?.closest?.('['+quickHost+']'))continue;
           const nodes=r.type==='childList'?[...r.addedNodes,...r.removedNodes]:[];
           const g=target?.closest?.(G);
+          if(!g&&target&&!root.contains(target)&&target!==host&&target.id!=='pocket-memo-root')overlayChanged=true;
           if(nodes.length&&nodes.every(n=>n.nodeType===1&&n.hasAttribute(quickHost))){
             // React can replace the host; our own insert/removal must not
             // restart the observer or invalidate the answer.
@@ -2127,6 +2240,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
           if(!g&&target?.closest?.('head')&&(target.matches?.('style,link[rel="stylesheet"]')||nodes.some(n=>n.nodeType===1&&n.matches?.('style,link[rel="stylesheet"]'))))changed=true;
         }
         if(structural)scheduleReplyScan();else if(changed)scheduleReplyDraw();
+        if(overlayChanged)scheduleReplySafety();
       });
       replyMutation.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['data-message-group-id','data-message-id','hidden','aria-hidden','data-role','data-message-role','data-author-role','data-is-user-message','class','title','aria-label','style']});
     }
@@ -2150,9 +2264,13 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     try{localStorage.setItem(replyKey,next?'1':'0');replyEnabled=next;scheduleReplyScan();}
     catch{$('replyButtons').checked=replyEnabled;$('note').textContent='빠른 저장 설정을 저장하지 못했어요.';}
   };
-  // No per-scroll measurements: the local reply host scrolls natively.
-  window.addEventListener('resize',()=>{if(replyEnabled)scheduleReplyDraw();},{passive:true});
-  window.visualViewport?.addEventListener('resize',()=>{if(replyEnabled)scheduleReplyDraw();},{passive:true});
+  // Scroll, input layout, viewport and animation changes must all recheck
+  // visibility. Only our own controls change; the native layout is untouched.
+  for(const ev of ['scroll','wheel','touchmove'])window.addEventListener(ev,replyOnMotion,{capture:true,passive:true});
+  window.addEventListener('resize',()=>{if(replyEnabled){hideQuickControls();scheduleReplyDraw();}},{passive:true});
+  window.visualViewport?.addEventListener('resize',()=>{if(replyEnabled){hideQuickControls();scheduleReplyDraw();}},{passive:true});
+  window.visualViewport?.addEventListener('scroll',replyOnMotion,{passive:true});
+  for(const ev of ['transitionend','animationend','focusin','focusout'])document.addEventListener(ev,()=>{if(replyEnabled)scheduleReplySafety();},true);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)clearReplyButtons();else scheduleReplyScan();});
   window.addEventListener('storage',e=>{if(e.key===key(rid)){replyCache=null;replyMatches=new WeakMap();scheduleReplyDraw();}});
   function capture(e) {
