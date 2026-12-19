@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pocket Memo 💜
 // @namespace    pocket-memo-independent
-// @version      2.1.2
+// @version      2.1.3
 // @updateURL    https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @downloadURL  https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @icon         https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo-icon.png
@@ -144,7 +144,7 @@ document.head.appendChild(style);
 root.innerHTML='<button id="pm-launch" title="Pocket Memo">📝</button><section id="pm-panel" hidden></section><div id="pm-widgets"></div>';
 const panel=$('#pm-panel',root),widgets=$('#pm-widgets',root);
 function update(n,fields){Object.assign(n,fields,{updated:Date.now()});persist()}
-function changeRoom(){const next=room();archiveModule?.sync();pmReleaseNotice();if(next===current){syncLauncherVisibility();return;}current=next;calLoad();checkLoad();pcRenderWidget();checkRenderSeparateWidget();calendarTab='memo';data=read(current);selected='';filter='';folderFilter='';viewMode='read';foldMoveId='';panelOpen=false;render();syncLauncherVisibility();}
+function changeRoom(){const next=room();archiveModule?.sync();if(next!==current)pm2SyncUpdateSignal();if(next===current){syncLauncherVisibility();return;}current=next;calLoad();checkLoad();pcRenderWidget();checkRenderSeparateWidget();calendarTab='memo';data=read(current);selected='';filter='';folderFilter='';viewMode='read';foldMoveId='';panelOpen=false;render();syncLauncherVisibility();}
 function render(){renderPanel();renderWidgets();checkRenderSeparateWidget();syncLauncherVisibility()}
 function renderPanel(){
  if(panelOpen&&current&&calendarTab==='archive'){archiveModule.open();return;}
@@ -442,6 +442,7 @@ function launcherLayout(){return {width:document.documentElement.clientWidth||in
 function launcherVisibleBounds(){const v=window.visualViewport,l=launcherLayout();return {left:v?.offsetLeft||0,top:v?.offsetTop||0,width:v?.width||l.width,height:v?.height||l.height};}
 let launcherBounds=launcherLayout(),launcherPlaced=false;
 function clampLauncher(x,y,b={left:0,top:0,...launcherBounds}){const w=launcher.offsetWidth||28,h=launcher.offsetHeight||28;return {x:Math.max(b.left+4,Math.min(b.left+b.width-w-4,x)),y:Math.max(b.top+4,Math.min(b.top+b.height-h-4,y))};}
+function pmSceneExpanded(){return !!document.querySelector('[data-scene-comfort="expanded"]');}
 function launcherEditing(){const e=document.activeElement;return !!(e&&(e.matches('textarea,input,[contenteditable=true]')||e.closest('[contenteditable=true]')));}
 function launcherRectFits(r,b){return r.width>0&&r.height>0&&r.left>=b.left-1&&r.top>=b.top-1&&r.right<=b.left+b.width+1&&r.bottom<=b.top+b.height+1;}
 function persistLauncherPosition(p){try{localStorage.setItem(launcherKey,JSON.stringify(p))}catch{}}
@@ -676,7 +677,7 @@ const pcCss=document.createElement('style');pcCss.textContent=`#pm-panel .pc-swi
 
 
 /* Pocket Memo 2.0 visual shell. Original memo/calendar/checklist logic and keys remain intact. */
-const pm2Version='2.1.2';
+const pm2Version='2.1.3';
 const pm2Css=document.createElement('style');
 pm2Css.textContent=`
 #pm-panel{--p2-bg:#211e2d;--p2-surface:#2b2739;--p2-card:#332e43;--p2-line:#49415a;--p2-text:#f4effb;--p2-muted:#b4a9c5;--p2-accent:#9c7cc7;top:4vh!important;right:4vw!important;left:auto!important;bottom:auto!important;width:min(900px,92vw)!important;height:min(790px,92dvh);max-height:92dvh!important;min-width:min(350px,90vw);min-height:300px;resize:both;overflow:auto!important;padding:18px!important;background:var(--p2-bg)!important;color:var(--p2-text)!important;border:1px solid #5b4c74!important;border-radius:20px!important;box-shadow:0 24px 80px #0009!important;scrollbar-color:#67547d transparent}
@@ -752,7 +753,7 @@ pm2Css.textContent+=`
 @media(max-width:650px){#pm-panel .pm-book-top{top:-12px;margin:-12px -12px 8px;padding:0 12px 8px}#pm-panel .pm-book-top .pm-titlebar{margin:0 -12px 8px!important}}
 #pm-panel #pm-archive{display:block;min-width:0}
 `;document.head.appendChild(pm2Css);
-const pm2BadgeCss=document.createElement('style');pm2BadgeCss.textContent='#pm-launch.pm2-has-update::after{content:"";position:absolute;top:0;right:0;width:8px;height:8px;border-radius:50%;background:#d5a3ff;box-shadow:0 0 0 1px #352c42;pointer-events:none;}';document.head.appendChild(pm2BadgeCss);
+const pm2BadgeCss=document.createElement('style');pm2BadgeCss.textContent='#pm-launch.pm2-version-ready::after{content:"";position:absolute;top:0;right:0;width:8px;height:8px;border-radius:50%;background:#d5a3ff;box-shadow:0 0 0 1px #352c42;pointer-events:none;}';document.head.appendChild(pm2BadgeCss);
 const pm2UpdateUrl='https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js';
 const pm2InstallUrl=pm2UpdateUrl;
 let pm2Latest=null,pm2CheckState='checking';
@@ -762,17 +763,57 @@ function pm2Compare(a,b){const A=pm2ParseVersion(a),B=pm2ParseVersion(b);if(!A||
 const pm2SafeText=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function pm2HasUpdate(){return pm2CheckState==='ok'&&pm2Latest&&pm2Compare(pm2Latest,pm2Version)>0}
 function pm2Status(){if(pm2CheckState==='failed')return '<span class="pm2-status unknown">버전 확인 불가</span>';if(pm2CheckState==='checking')return '<span class="pm2-status unknown">업데이트 확인 중</span>';if(pm2HasUpdate())return '<button type="button" class="pm2-status needs-update" data-pm2-update-toggle aria-expanded="false" title="새 버전 정보 보기">✧ 새 버전 v'+pm2SafeText(pm2Latest)+'</button>';if(pm2Compare(pm2Latest,pm2Version)<0)return '<span class="pm2-status unknown">배포 버전 v'+pm2SafeText(pm2Latest)+'</span>';return '<span class="pm2-status">✓ 최신 버전</span>'}
-function pm2RefreshLauncher(){
- const available=!!pm2HasUpdate();
- // Keep the dock's selector stable and avoid emitting redundant mutation notifications.
- if(launcher.classList.contains('pm2-has-update')!==available)launcher.classList.toggle('pm2-has-update',available);
- const name='Pocket Memo';
- if(launcher.title!==name)launcher.title=name;
- if(launcher.getAttribute('aria-label')!==name)launcher.setAttribute('aria-label',name);
- const status=available?'available':pm2CheckState==='ok'?'current':'unknown';
- if(launcher.dataset.pmUpdate!==status)launcher.dataset.pmUpdate=status;
- if(launcher.dataset.pmVersion!==pm2Version)launcher.dataset.pmVersion=pm2Version;
-}
+// Joahbar compatibility: only a confirmed newer version is a notification.
+ // The launcher's selector, title and aria-label never include changing versions.
+ const pm2SignalStart=Date.now(),pm2AckKey=PREFIX+'dock-ack-version:v1';
+ let pm2SignalTimer=0,pm2SignalTarget=null,pm2SignalVersion='',pm2AckVersion='';
+ try{pm2AckVersion=localStorage.getItem(pm2AckKey)||''}catch{}
+ function pm2BookmarkShortcut(){return document.getElementById('pm-archive')?.shadowRoot?.getElementById('open')||null;}
+ function pm2DockTarget(){
+   const shortcut=pm2BookmarkShortcut();
+   return shortcut?.hasAttribute('data-joahbar-in')&&!launcher.hasAttribute('data-joahbar-in')?shortcut:launcher;
+ }
+ function pm2ClearSignal(){
+   clearTimeout(pm2SignalTimer);pm2SignalTimer=0;
+   if(pm2SignalTarget){
+     for(const c of [...pm2SignalTarget.classList])if(c.startsWith('pocket-memo-update-'))pm2SignalTarget.classList.remove(c);
+     pm2SignalTarget.removeAttribute('data-pm-update-version');
+   }
+   pm2SignalTarget=null;pm2SignalVersion='';
+ }
+ function pm2SyncUpdateSignal(){
+   // A transient fetch failure must not cause a new signal for a known version.
+   const version=pm2Latest&&pm2Compare(pm2Latest,pm2Version)>0?pm2Latest:'';
+   if(!version){if(pm2SignalTarget)pm2ClearSignal();return;}
+   if(panelOpen&&!panel.hidden){
+     if(pm2AckVersion!==version){pm2AckVersion=version;try{localStorage.setItem(pm2AckKey,version)}catch{}}
+     if(pm2SignalTarget)pm2ClearSignal();return;
+   }
+   if(pm2AckVersion===version){if(pm2SignalTarget)pm2ClearSignal();return;}
+   if(document.hidden)return;
+   const target=pm2DockTarget();
+   if(pm2SignalTarget===target&&pm2SignalVersion===version)return;
+   pm2ClearSignal();pm2SignalTarget=target;pm2SignalVersion=version;
+   // Like Scene Controller, let Joahbar finish its startup discovery first.
+   pm2SignalTimer=setTimeout(()=>{
+     pm2SignalTimer=0;
+     if(pm2SignalTarget!==target||pm2SignalVersion!==version||pm2AckVersion===version)return;
+     if(document.hidden||!room()||!target.isConnected||pm2DockTarget()!==target){pm2ClearSignal();return;}
+     if(panelOpen&&!panel.hidden){pm2SyncUpdateSignal();return;}
+     target.classList.add('pocket-memo-update-'+version.replace(/[^a-z0-9]+/gi,'-'));
+     target.setAttribute('data-pm-update-version',version);
+   },Math.max(3200,12000-(Date.now()-pm2SignalStart)));
+ }
+ function pm2RefreshLauncher(){
+   const available=!!pm2HasUpdate();
+   // The local dot is separate from the dock notification.
+   if(launcher.classList.contains('pm2-version-ready')!==available)launcher.classList.toggle('pm2-version-ready',available);
+   const name='Pocket Memo';
+   if(launcher.title!==name)launcher.title=name;
+   if(launcher.getAttribute('aria-label')!==name)launcher.setAttribute('aria-label',name);
+   if(launcher.dataset.pmVersion!==pm2Version)launcher.dataset.pmVersion=pm2Version;
+   pm2SyncUpdateSignal();
+ }
 function pm2RefreshStatus(){pm2RefreshLauncher();const meta=panel.querySelector('.pm2-meta');if(!meta)return;meta.innerHTML='<span>ver. '+pm2SafeText(pm2Version)+'</span>'+pm2Status();const toggle=meta.querySelector('[data-pm2-update-toggle]');if(toggle)toggle.onclick=()=>{const detail=panel.querySelector('.pm2-update-detail');if(!detail)return;detail.hidden=!detail.hidden;toggle.setAttribute('aria-expanded',String(!detail.hidden))};const detail=panel.querySelector('.pm2-update-detail');if(detail){detail.hidden=true;detail.innerHTML=pm2HasUpdate()?'<div class="pm2-update-title">✧ 새 업데이트를 사용할 수 있어요</div><div class="pm2-update-desc">설치된 버전 v'+pm2SafeText(pm2Version)+' · 새 버전 v'+pm2SafeText(pm2Latest)+'</div><a class="pm2-update-link" href="'+pm2InstallUrl+'" target="_blank" rel="noopener noreferrer">새 버전 설치하기 ↗</a>':''}}
 function pm2Decorate(){if(panel.hidden)return;const head=panel.querySelector('.pm-titlebar');if(!head||head.dataset.pm2==='1')return;head.dataset.pm2='1';const brand=head.querySelector('.pm-brand');if(brand)brand.innerHTML='<span class="pm2-eyebrow">MY LITTLE ARCHIVE</span><span>Pocket Memo ♡</span>';const row=head.querySelector('.pm-row');if(row){const actions=document.createElement('span');actions.className='pm2-actions';const full=document.createElement('button');full.type='button';full.title='전체 화면 / 원래 크기';full.setAttribute('aria-label','전체 화면 전환');full.textContent='⛶';full.onclick=()=>{panel.classList.toggle('pm2-full');full.textContent=panel.classList.contains('pm2-full')?'❐':'⛶'};const close=row.querySelector('[data-action="close"], [data-pc-action="close"], [data-check-close]');actions.appendChild(full);if(close){close.parentNode.removeChild(close);actions.appendChild(close)}row.appendChild(actions)}const meta=document.createElement('div');meta.className='pm2-meta';head.appendChild(meta);const detail=document.createElement('div');detail.className='pm2-update-detail';detail.hidden=true;head.appendChild(detail);pm2RefreshStatus();}
 // The dark theme's general button background must not cover user-selected palette colors.
@@ -810,7 +851,7 @@ const pm2CheckOnReturn=()=>{if(!document.hidden&&Date.now()-pm2LastAttempt>=5000
 window.addEventListener('focus',pm2CheckOnReturn);
 window.addEventListener('pageshow',pm2CheckOnReturn);
 document.addEventListener('visibilitychange',pm2CheckOnReturn);
-new MutationObserver(()=>{if(!panel.hidden)pm2CheckOnReturn()}).observe(panel,{attributes:true,attributeFilter:['hidden']});
+new MutationObserver(()=>{pm2SyncUpdateSignal();if(!panel.hidden)pm2CheckOnReturn()}).observe(panel,{attributes:true,attributeFilter:['hidden']});
 setInterval(()=>{if(!document.hidden)pm2CheckUpdates()},60000);
 
 // The panel owns tabs and the title bar. Archive owns its room data,
@@ -1115,7 +1156,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     </div>
     <div id="prefs" hidden>
       <label class="toggle"><input type="checkbox" id="shortcut">채팅 화면에 북마크 아이콘 표시</label>
-      <small>아이콘은 끌어서 옮길 수 있어요.</small>
+      <small>아이콘은 끌어서 옮길 수 있어요. 서사컨트롤러로 입력창을 확대해 작성하는 동안에는 북마크 버튼을 잠시 숨기고, 입력창이 줄어들면 다시 표시해요.</small>
       <label class="toggle"><input type="checkbox" id="replyButtons">AI 답변에 빠른 저장 버튼 표시</label>
       <small>AI 답변의 작은 북마크를 누르면 저장되고, 한 번 더 누르면 저장 해제돼요. 개인 메모·대표 문장·상단 고정이 있는 북마크는 확인 후 해제해요. 해제 직후 실행 취소할 수 있어요. 버튼을 안전하게 배치할 수 없는 답변에는 표시하지 않아요. 기본 OFF예요.</small>
       <div class="row"><button id="export">북마크 백업</button><button id="restore">북마크 복원</button></div>
@@ -1133,7 +1174,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
       <p><b>📅 달력</b> · 기념일, 첫 만남, 약속 등을 새 일정으로 저장하거나 기존 일정에 덧붙여요. 대화 첫 줄에 인식 가능한 날짜가 있으면 해당 날짜가 추천돼요. 없으면 달력에서 선택한 날짜(없으면 오늘)를 사용해요. 시간선과 날짜를 직접 확인·수정하고 제목을 입력한 뒤 저장해 주세요. 예: 대화 첫 줄이 2028.04.27이라면 2028년 4월 27일 일정으로 저장할 수 있어요.</p>
       <p><b>☑️ 체크리스트</b> · 약속이나 해야 할 일을 체크 항목으로 추가해요. 새 목록을 만들거나 기존 목록을 선택할 수 있어요.</p>
       <p>복사된 기록은 원본 북마크와 별개예요. 북마크만 저장해도 달력에 일정이 자동 생성되지는 않아요. 복사 완료 후 ‘보기’에서 추가한 기록을 바로 열 수 있어요.</p></details>
-      <details><summary>6. 북마크 아이콘과 조아바 등록</summary><p>북마크 탭 → 설정 ▾ → ‘채팅 화면에 북마크 아이콘 표시’를 켜면 🔖 바로가기 아이콘이 나타나요. 끌어서 위치를 옮길 수 있어요. 조아바에서 ＋ → ‘화면에서 버튼 골라 넣기’ → 🔖 아이콘을 골라 등록해 보세요. 북마크만 바로 열 수 있어요. 이 아이콘은 처음에는 OFF 상태예요.</p></details>
+      <details><summary>6. 북마크 아이콘과 조아바 등록</summary><p>북마크 탭 → 설정 ▾ → ‘채팅 화면에 북마크 아이콘 표시’를 켜면 🔖 바로가기 아이콘이 나타나요. 끌어서 위치를 옮길 수 있어요. 조아바에서 ＋ → ‘화면에서 버튼 골라 넣기’ → 🔖 아이콘을 골라 등록해 보세요. 북마크만 바로 열 수 있어요. 이 아이콘은 처음에는 OFF 상태예요. 조아바에 포켓메모 또는 북마크를 등록하면 새 배포 버전이 확인될 때 조아바 알림 표시와 연동돼요.</p></details>
       <details><summary>7. 저장 위치와 백업</summary><p>북마크와 개인 메모는 현재 채팅방별로 이 브라우저에 저장해요. 핸드폰과 컴퓨터 사이에서 자동으로 동기화되지 않아요. 설정 ▾ → ‘북마크 백업’으로 파일을 저장하고 다른 기기의 같은 채팅방에서 ‘북마크 복원’을 눌러 주세요. 기존 북마크는 유지하고 중복은 제외해요. 백업에는 대화 원문이 포함되므로 공유에 주의해 주세요. 사이트 데이터를 삭제하면 저장 기록이 사라질 수 있어요.</p></details>
     </section></details>
     <div class="row previewbar"><small>펼쳤을 때</small>
@@ -1157,7 +1198,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   const launchKey='pocket-archive:shortcut:v1';
   const xyKey=()=>launchKey+(innerWidth<=650?':mobile':':desktop');
   const quick=$('open');
-  let shortcut=false,drag=null,dragged=false;
+  let shortcut=false,drag=null,dragged=false,sceneExpansionActive=false;
   try{shortcut=localStorage.getItem(launchKey)==='1'}catch{}
   function place(x,y) {
     const b=launcherVisibleBounds();
@@ -1169,9 +1210,16 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     place(Number.isFinite(pos?.x)?pos.x:innerWidth-51,Number.isFinite(pos?.y)?pos.y:innerHeight*.36);
   }
   function reflect(){
-    const hide=!(shortcut&&rid&&!panelOpen&&mode==='idle'&&launcher.style.display!=='none'&&launcher.style.visibility!=='hidden');
+    const expanded=pmSceneExpanded();
+    // Scene Controller grows the composer in-place. Do not compete with it:
+    // preserve the shortcut's stored position and suspend only bookmark controls.
+    if(expanded!==sceneExpansionActive){sceneExpansionActive=expanded;scheduleReplyScan();}
+    const hide=!(shortcut&&rid&&!panelOpen&&mode==='idle'&&!expanded&&launcher.style.display!=='none'&&launcher.style.visibility!=='hidden');
     if(quick.hidden!==hide){quick.hidden=hide;if(!hide)resetPoint();else drag=null;}
   }
+  // Immediate response to focus/blur-driven expansion; the existing room
+  // visibility sync also recovers if the site's composer is replaced.
+  new MutationObserver(reflect).observe(document.documentElement,{subtree:true,attributes:true,attributeFilter:['data-scene-comfort']});
   quick.onpointerdown=e=>{
     if(!e.isPrimary||e.button!==0)return;
     const r=quick.getBoundingClientRect();
@@ -1818,7 +1866,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   try{replyEnabled=localStorage.getItem(replyKey)==='1'}catch{}
   const quickAnchor='data-pm-quick-anchor',quickHost='data-pm-quick-host';
   const quickStyle=document.createElement('style');
-  quickStyle.textContent='[data-pm-quick-anchor]{position:relative!important}';
+  quickStyle.textContent='[data-pm-quick-anchor]{position:relative!important}html:has([data-scene-comfort="expanded"]) [data-pm-quick-host]{visibility:hidden!important;pointer-events:none!important}';
   document.documentElement.append(quickStyle);
   const quickCSS='<style>button{all:initial;position:absolute;right:0;bottom:0;pointer-events:auto;display:grid;place-items:center;width:34px;height:34px;cursor:pointer;touch-action:manipulation;box-sizing:border-box;color:#ae97ce;-webkit-tap-highlight-color:transparent;background:transparent;border:0;box-shadow:none}button:focus-visible{outline:1px solid #ae97ce;border-radius:6px}button:hover{color:#c8b4e9}button i{display:block;width:13px;height:17px;background:currentColor;clip-path:polygon(evenodd,0 0,100% 0,100% 100%,50% 74%,0 100%,0 0,13% 11%,13% 79%,50% 60%,87% 79%,87% 11%,13% 11%)}button[data-saved="true"]{color:#c9a4f4}button[data-saved="true"] i{clip-path:polygon(0 0,100% 0,100% 100%,50% 74%,0 100%)}</style>';
   const observed=new Set(),visible=new Set(),buttons=new Map();
@@ -1937,7 +1985,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     }catch{quickStatus('북마크를 복원하지 못했어요');}
   }
   function saveReply(g,b){
-    if(!replyEnabled||mode!=='idle'||panelOpen||task||!rid||rid!==room()||!allowedReply(g,true))return;
+    if(!replyEnabled||pmSceneExpanded()||mode!=='idle'||panelOpen||task||!rid||rid!==room()||!allowedReply(g,true))return;
     const info=readGroup(g);
     if(!info){quickStatus('답변이 끝난 뒤 다시 눌러 주세요');return;}
     try{
@@ -2020,7 +2068,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   }
   function drawReplyButtons(){
     replyFrame=0;
-    if(!replyEnabled||!rid||rid!==room()||mode!=='idle'||panelOpen||task||document.hidden){clearReplyButtons();return;}
+    if(!replyEnabled||pmSceneExpanded()||!rid||rid!==room()||mode!=='idle'||panelOpen||task||document.hidden){clearReplyButtons();return;}
     if(!replyCache||replyCacheRoom!==rid){let items;try{items=load()}catch{items=[]}replyCache=new Map();replyCacheRoom=rid;for(const m of items){if(!replyCache.has(m.gid))replyCache.set(m.gid,[]);replyCache.get(m.gid).push(m);}}
     const byGroup=replyCache;
     const keep=new Set();
@@ -2055,7 +2103,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   function scanReplies(){
     replyTimer=0;
     if(!replyEnabled||!rid||!('IntersectionObserver' in window)){stopReplyTracking();return;}
-    if(mode!=='idle'||task||panelOpen||document.hidden){clearReplyButtons();return;}
+    if(pmSceneExpanded()||mode!=='idle'||task||panelOpen||document.hidden){clearReplyButtons();return;}
     if(!replyObserver){
       replyObserver=new IntersectionObserver(entries=>{for(const e of entries){if(e.isIntersecting)visible.add(e.target);else visible.delete(e.target);}scheduleReplyDraw();});
       if('ResizeObserver' in window)replyResize=new ResizeObserver(()=>scheduleReplyDraw());
@@ -2094,7 +2142,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   }
   function scheduleReplyScan(){
     if(!replyEnabled){stopReplyTracking();return;}
-    if(mode!=='idle'||panelOpen||task){stopReplyTracking();return;}
+    if(pmSceneExpanded()||mode!=='idle'||panelOpen||task){stopReplyTracking();return;}
     if(!replyTimer)replyTimer=setTimeout(scanReplies,250);
   }
   $('replyButtons').onchange=()=>{
@@ -2644,51 +2692,13 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   }};
 })(panel);
 
-// One-time notice, limited to this release. No recurring update prompt.
-let pmReleaseShown=false;
-function pmReleaseNotice(){
-  if(pmReleaseShown||!room()||document.hidden)return;
-  const seen=PREFIX+'release-seen:2.1.2';
-  try{if(localStorage.getItem(seen)){pmReleaseShown=true;return;}}catch{}
-  if(!chatComposer())return;
-  pmReleaseShown=true;
-  try{localStorage.setItem(seen,'1');}catch{}
-  const host=document.createElement('div');host.id='pm-release-212';
-  host.style.cssText='all:initial;position:fixed;inset:0;z-index:2147483647;display:block';
-  const ui=host.attachShadow({mode:'open'});
-  ui.innerHTML=`<style>
-  :host{font:14px/1.6 system-ui,-apple-system,sans-serif;color:#f3eafa;word-break:keep-all}
-  *{box-sizing:border-box}
-  .shade{position:absolute;inset:0;background:#11101ab3;display:grid;place-items:center;padding:14px}
-  .notice{font:14px/1.6 system-ui,-apple-system,sans-serif;color:#f3eafa;word-break:keep-all;position:relative;width:min(100%,420px);max-height:calc(100dvh - 28px);overflow:auto;background:#2c253b;border:1px solid #8e75b0;border-radius:22px;padding:23px 20px 16px;box-shadow:0 16px 60px #120d1c80;overscroll-behavior:contain}
-  .eyebrow{font-size:10px;letter-spacing:2.2px;color:#c2a9df}
-  .brand{font-size:22px;font-weight:650;color:#f3eafa}.version{font-size:11px;color:#cebae9;margin-top:2px}
-  h2{font-size:19px;margin:18px 0 8px;color:#f4e6ff}p{color:#d7c9e7;font-size:13px;margin:8px 0 12px}
-  ul{padding:0;list-style:none;margin:15px 0}li{padding:8px 10px;border:1px solid #59496e;border-radius:9px;margin:5px 0;color:#e4d6f5;background:#383047;font-size:13px}
-  button{font:inherit;color:#f9eeff;cursor:pointer;border:1px solid #a78bc9;background:#8063a4;border-radius:12px;min-height:44px;touch-action:manipulation}
-  .ok{width:100%;font-weight:700;margin-top:6px}.x{position:absolute;right:12px;top:12px;min-height:34px;width:34px;background:transparent;border:0;font-size:20px}.foot{text-align:center;color:#c4addf;font-size:11px;margin-top:9px}
-  button:focus-visible{outline:2px solid #ead5ff;outline-offset:2px}
-  </style><div class="shade"><section class="notice" role="dialog" aria-modal="true" aria-labelledby="pm-release-title">
-  <button class="x" aria-label="업데이트 안내 닫기">×</button><div class="eyebrow">MY LITTLE ARCHIVE</div><div class="brand">Pocket Memo ♡</div><div class="version">ver. 2.1.2 UPDATE</div>
-  <h2 id="pm-release-title">🌙 북마크가 더 편리해졌어요!</h2>
-  <ul><li><strong>🔖 한 번 더 누르면 저장 해제</strong><br>채워진 북마크 아이콘을 다시 누르면 저장을 해제할 수 있어요. 해제 직후 실행 취소도 가능해요.</li>
-  <li><strong>💌 소중한 기록 보호</strong><br>개인 메모·대표 문장·상단 고정이 있는 북마크는 확인 후 해제해요. 다른 탭에 복사한 기록은 그대로 남아요.</li>
-  <li><strong>🌷 아이콘 위치 개선</strong><br>답변 하단의 기존 버튼과 나란히 표시되도록 배치를 개선했어요. 안전한 공간이 없으면 빠른 저장 버튼은 숨겨져요.</li></ul>
-  <p>북마크 이용 안내에서 자세한 사용법을 확인해 주세요. 💜</p>
-  <button class="ok">확인했어요 ♡</button><div class="foot">Only 랙시 ✧</div>
-  </section></div>`;
-  const previous=document.activeElement;
-  function close(){window.removeEventListener('keydown',keyHandler,true);host.remove();if(previous?.isConnected)previous.focus?.({preventScroll:true});}
-  function keyHandler(e){
-    if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close();}
-    if(e.key==='Tab'){e.preventDefault();const a=ui.querySelector('.x'),b=ui.querySelector('.ok');(ui.activeElement===a?b:a).focus();}
-  }
-  ui.querySelector('.ok').onclick=close;ui.querySelector('.x').onclick=close;
-  document.documentElement.appendChild(host);
-  window.addEventListener('keydown',keyHandler,true);ui.querySelector('.ok').focus({preventScroll:true});
-}
-
+// Watch only dock registration on the two stable launchers, not third-party internals.
+const pm2DockObserver=new MutationObserver(pm2SyncUpdateSignal);
+pm2DockObserver.observe(launcher,{attributes:true,attributeFilter:['data-joahbar-in']});
+const pm2DockShortcut=pm2BookmarkShortcut();
+if(pm2DockShortcut)pm2DockObserver.observe(pm2DockShortcut,{attributes:true,attributeFilter:['data-joahbar-in']});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(pm2SignalTarget&&!pm2SignalTimer&&!pm2SignalTarget.hasAttribute('data-pm-update-version'))pm2ClearSignal();pm2SyncUpdateSignal();}});
 data=read(current);calLoad();checkLoad();render();pcRenderWidget();checkRenderSeparateWidget();
-pmReleaseNotice();pm2Decorate();pm2RestoreColorControls();pm2CheckUpdates();setInterval(changeRoom,250);window.addEventListener('popstate',changeRoom);window.addEventListener('hashchange',changeRoom);
+pm2Decorate();pm2RestoreColorControls();pm2CheckUpdates();setInterval(changeRoom,250);window.addEventListener('popstate',changeRoom);window.addEventListener('hashchange',changeRoom);
 })();
 
