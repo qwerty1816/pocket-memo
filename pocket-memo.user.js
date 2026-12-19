@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pocket Memo 💜
 // @namespace    pocket-memo-independent
-// @version      2.1.0
+// @version      2.1.1
 // @updateURL    https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @downloadURL  https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @icon         https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo-icon.png
@@ -676,7 +676,7 @@ const pcCss=document.createElement('style');pcCss.textContent=`#pm-panel .pc-swi
 
 
 /* Pocket Memo 2.0 visual shell. Original memo/calendar/checklist logic and keys remain intact. */
-const pm2Version='2.1.0';
+const pm2Version='2.1.1';
 const pm2Css=document.createElement('style');
 pm2Css.textContent=`
 #pm-panel{--p2-bg:#211e2d;--p2-surface:#2b2739;--p2-card:#332e43;--p2-line:#49415a;--p2-text:#f4effb;--p2-muted:#b4a9c5;--p2-accent:#9c7cc7;top:4vh!important;right:4vw!important;left:auto!important;bottom:auto!important;width:min(900px,92vw)!important;height:min(790px,92dvh);max-height:92dvh!important;min-width:min(350px,90vw);min-height:300px;resize:both;overflow:auto!important;padding:18px!important;background:var(--p2-bg)!important;color:var(--p2-text)!important;border:1px solid #5b4c74!important;border-radius:20px!important;box-shadow:0 24px 80px #0009!important;scrollbar-color:#67547d transparent}
@@ -957,7 +957,10 @@ button:disabled{opacity:.48;cursor:default}
 button.primary{background:#8c6db5;border-color:#a286c6;color:white;font-weight:650}
 .row{display:flex;align-items:center;gap:7px}
 .tools button:not(#settings){flex:1;min-height:41px}
-#settings{min-width:41px;height:41px;letter-spacing:1px}
+#settings{min-width:67px;height:41px;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;padding:6px 8px;letter-spacing:0;font-size:12px}
+#settings::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+#settings[aria-expanded="true"]::after{transform:translateY(2px) rotate(225deg)}
+@media(max-width:355px){#settings{min-width:58px;padding:5px 6px;gap:4px}.tools button:not(#settings){padding:6px 4px;font-size:12px;white-space:nowrap}}
 #prefs{padding:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;margin:10px 0}
 .toggle{display:flex;align-items:center;gap:7px;min-height:32px;font-size:13px;font-weight:600;cursor:pointer}
 .toggle input{width:17px;height:17px;margin:0;accent-color:#ad8bd6}
@@ -996,6 +999,13 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
 #bar{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));right:8px;max-width:min(94vw,480px);display:flex;align-items:center;gap:9px;padding:11px 12px;border:1px solid #796598;border-radius:14px;box-shadow:0 8px 25px #17122470;background:#2d273c}
 #bar.manual{bottom:auto;top:calc(16px + env(safe-area-inset-top))}
 #bar button{flex:none}
+/* Keep cancellation visible without covering chat text or the launcher. */
+#bar[data-mode="jump"],#bar[data-mode="notice"]{top:calc(60px + env(safe-area-inset-top,0px));bottom:auto;left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:min(90vw,340px);font:12px/1.4 system-ui,-apple-system,sans-serif;gap:7px;padding:3px 5px 3px 11px;min-height:34px;border:1px solid #74618f;border-radius:999px;background:#292333;box-shadow:0 2px 9px #17122445;color:#ede4f9}
+#bar[data-mode="jump"]::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:#bca1e2}
+#bar[data-mode="jump"] #msg,#bar[data-mode="notice"] #msg{min-width:0;word-break:keep-all;overflow-wrap:anywhere}
+#bar[data-mode="jump"] #cancel,#bar[data-mode="notice"] #cancel{min-height:32px;min-width:42px;padding:3px 8px;font:600 12px/1.3 system-ui,-apple-system,sans-serif;border:0;border-radius:999px;background:#40364f;color:#e2d1f8;box-shadow:none}
+#bar[data-mode="jump"].manual{top:calc(60px + env(safe-area-inset-top,0px))}
+#bar[data-mode="notice"]{border-radius:14px;padding-block:5px}
 #shade{position:fixed;inset:0;background:#130e20a6}
 #editor{position:fixed;right:50%;transform:translateX(50%);width:min(580px,95vw);top:9vh;height:80vh;top:9dvh;height:80dvh;padding:13px;display:flex;flex-direction:column;gap:10px;background:#272233;border:1px solid #796598;border-radius:17px;box-shadow:0 16px 48px #10091c66;overflow:auto;overscroll-behavior:contain}
 #editor .row{flex:none;flex-wrap:wrap}
@@ -1071,29 +1081,58 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
 #editor.sending .cliprow{margin:4px 0 8px}
 #editor.sending button{-webkit-tap-highlight-color:transparent}
 #editor.sending #draft{height:clamp(68px,10dvh,90px);margin-top:8px}
+#arrival{top:auto;bottom:calc(78px + env(safe-area-inset-bottom));width:max-content;max-width:90vw;min-height:36px;padding:7px 16px;border-radius:999px;gap:7px;background:#32283e;border:1px solid #ae93cd;box-shadow:0 4px 14px #1c162d55;font-size:13px;pointer-events:none;white-space:nowrap}
+#arrival b{font-size:13px;font-weight:650;display:inline}
+#arrival .moon{font-size:19px;color:#e2c6ff;line-height:1}
+#arrivalDetail{display:none!important}
+#searchRow{display:flex;gap:6px;margin:10px 0;align-items:center}
+#searchMarks{flex:1;min-width:0;background:#241f31;color:var(--ink);padding:9px 10px;border:1px solid #534768;border-radius:10px;font:16px/1.35 system-ui}
+#onlyPinned,#orderMarks{min-height:40px;white-space:nowrap;font-size:12px;padding:6px 8px}
+#onlyPinned[aria-pressed=true]{background:#6a5188;color:#fff}
+#marks .meta{flex-wrap:nowrap}
+#marks .meta small{flex:1 1 auto}
+#marks .meta .more{width:34px;min-height:34px;padding:3px;background:transparent;color:#d8c2f5}
+#marks .pinTag{font-size:13px;color:#e8d6fc}
+#marks .moves{grid-template-columns:1fr 1fr}
+#marks .moves .fold{font-size:12px}
+#marks .cardmenu{margin-top:9px;border-top:1px solid #514461;padding-top:9px;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#marks .cardmenu button{min-height:36px;font-size:12px}
+#marks .cardmenu .remove{color:#eeaec1}
+#marks .cardmenu .pin[aria-pressed=true]{background:#5b4779;color:#fff}
+#marks .cardmenu .quote{width:auto}
+#marks .cardmenu .mine{grid-column:1/-1;margin:0}
+#marks .memoHint{font-size:12px;color:#c9b8de;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 0 8px}
+#copyHint{display:block;margin:7px 0 0}
 </style>
   <button id="open" type="button" hidden aria-label="북마크 바로가기" title="북마크 · 끌어서 이동">🔖</button>
   <section id="box" hidden>
     <div class="row tools">
       <button id="pick" class="primary">＋ 대화 저장</button>
       <button id="latest">최신 대화로</button>
-      <button id="settings" aria-label="북마크 설정 및 백업" title="북마크 설정 및 백업" aria-expanded="false" aria-controls="prefs">•••</button>
+      <button id="settings" aria-label="북마크 설정 및 백업" title="북마크 설정 및 백업" aria-expanded="false" aria-controls="prefs">설정</button>
     </div>
     <div id="prefs" hidden>
       <label class="toggle"><input type="checkbox" id="shortcut">채팅 화면에 북마크 아이콘 표시</label>
       <small>아이콘은 끌어서 옮길 수 있어요.</small>
+      <label class="toggle"><input type="checkbox" id="replyButtons">AI 답변에 빠른 저장 버튼 표시</label>
+      <small>AI 답변 끝의 작은 북마크를 누르면 바로 저장돼요. 저장된 답변은 아이콘이 채워져요. 답변 종류를 확인하기 어려운 경우에는 표시하지 않아요. 기본 OFF예요.</small>
       <div class="row"><button id="export">북마크 백업</button><button id="restore">북마크 복원</button></div>
       <input type="file" id="file" hidden accept=".json,application/json">
       <small>이 방의 북마크와 개인 메모만 백업해요. 복원할 때 기존 항목은 유지해요. 백업 파일에 대화 원문이 포함돼요.</small>
     </div>
     <details id="guide"><summary>ⓘ 북마크 이용 안내</summary><section>
-      <details><summary>1. 마음에 드는 장면 저장하기</summary><p>북마크 탭에서 ‘＋ 대화 저장’을 누른 뒤 채팅 화면의 AI 답변 본문을 눌러 주세요. 답변 전체가 저장돼요. 저장 후 대표 문장을 지정하지 않아도 북마크를 이용할 수 있어요.</p></details>
-      <details><summary>2. 대표 문장과 미리보기</summary><p>북마크를 펼치고 ‘대표 문장 지정’을 누르세요. 문단 하나를 누르거나 시작과 끝 문단을 눌러 여러 문단을 선택할 수 있어요. ‘직접 선택’으로 원하는 구절만 지정할 수도 있어요. 이후 변경 또는 해제할 수 있어요. 목록은 기본 접힌 상태이며 펼쳤을 때 3줄·5줄·10줄·전체를 선택해요. ‘저장본’에서 원문 전체를 열람할 수 있어요.</p></details>
-      <details><summary>3. 상단 고정과 개인 메모</summary><p>📌 고정을 누르면 자주 보는 북마크가 목록 상단에 모여요. 여러 개 고정할 수 있고 해제도 가능해요. 펼친 뒤 ‘메모 추가’로 장면에 대한 개인적인 기록을 남겨 보세요.</p></details>
+      <details><summary>1. 마음에 드는 장면 저장하기</summary><p>북마크 탭에서 ‘＋ 대화 저장’을 누른 뒤 채팅 화면의 AI 답변 본문을 눌러 주세요. 답변 전체가 저장돼요. 또는 북마크 탭 → 설정 ▾ → AI 답변에 빠른 저장 버튼 표시를 켜고 답변 끝의 북마크를 누르세요. 이미 저장한 같은 답변은 중복 저장하지 않아요. 대표 문장은 나중에 지정해도 돼요.</p></details>
+      <details><summary>2. 대표 문장과 미리보기</summary><p>북마크 카드의 ••• → ‘대표 문장 지정’을 누르세요. 문단 하나를 누르거나 시작과 끝 문단을 눌러 여러 문단을 선택할 수 있어요. ‘직접 선택’으로 원하는 구절만 지정할 수도 있어요. 이후 변경 또는 해제할 수 있어요. 목록은 기본 접힌 상태이며 펼쳤을 때 3줄·5줄·10줄·전체를 선택해요. 펼친 상태에서 ‘저장본’으로 원문 전체를 열람할 수 있어요. 검색창에 대사·개인 메모를 입력하거나 고정 항목만 모아 볼 수 있어요.</p></details>
+      <details><summary>3. 상단 고정과 개인 메모</summary><p>카드의 ••• → 📌 고정을 누르면 자주 보는 북마크가 목록 상단에 모여요. 여러 개 고정할 수 있고 해제도 가능해요. ••• → ‘메모 추가’로 장면에 대한 개인적인 기록을 남겨 보세요.</p></details>
       <details><summary>4. 저장한 장면으로 이동하기</summary><p>‘이 턴으로 가기’는 저장한 답변을 찾아 이동해요. 아주 초반의 장면은 ‘초반부터 찾기’를 이용해 보세요. ‘최신 대화로’를 누르면 최근 대화로 돌아가요. 도착이 확인되면 보라색 강조와 도착 알림이 표시돼요. 긴 채팅방에서는 로딩 시간이 걸리거나 탐색이 중단될 수 있어요. 탐색은 취소할 수 있으며, 안내에 따라 크랙의 위·아래 화살표를 직접 눌러야 할 수도 있어요.</p></details>
-      <details><summary>5. 메모·달력·체크리스트로 바로 복사</summary><p>‘바로 복사’에서 대표 문장·개인 메모·저장 원문 중 내용을 고르고 메모·달력·체크리스트에 새 기록을 만들거나 기존 기록에 추가할 수 있어요. 복사할 글을 편집하거나 클립보드에 복사해도 북마크 원문은 유지돼요. 달력은 대화 첫 줄에서 날짜를 찾으면 추천하니 확인 후 저장해 주세요.</p></details>
-      <details><summary>6. 북마크 아이콘과 조아바 등록</summary><p>북마크 탭 → ••• → ‘채팅 화면에 북마크 아이콘 표시’를 켜면 🔖 바로가기 아이콘이 나타나요. 끌어서 위치를 옮길 수 있어요. 조아바에서 ＋ → ‘화면에서 버튼 골라 넣기’ → 🔖 아이콘을 골라 등록해 보세요. 북마크만 바로 열 수 있어요. 이 아이콘은 처음에는 OFF 상태예요.</p></details>
-      <details><summary>7. 저장 위치와 백업</summary><p>북마크와 개인 메모는 현재 채팅방별로 이 브라우저에 저장해요. 핸드폰과 컴퓨터 사이에서 자동으로 동기화되지 않아요. ••• → ‘북마크 백업’으로 파일을 저장하고 다른 기기의 같은 채팅방에서 ‘북마크 복원’을 눌러 주세요. 기존 북마크는 유지하고 중복은 제외해요. 백업에는 대화 원문이 포함되므로 공유에 주의해 주세요. 사이트 데이터를 삭제하면 저장 기록이 사라질 수 있어요.</p></details>
+      <details><summary>5. 메모·달력·체크리스트로 바로 복사</summary>
+      <p>① 원하는 북마크 카드의 ••• → ‘바로 복사’를 눌러요. ② 대표 문장·개인 메모·저장 원문 중 보낼 내용을 골라요. 복사하기 전 내용을 편집할 수 있어요. ③ 보낼 탭과 추가할 곳을 선택하고 마지막 저장 버튼을 눌러요.</p>
+      <p><b>💌 메모</b> · 명대사, 받은 선물, 사건 기록 등을 새 메모로 만들거나 기존 메모 끝에 추가해요.</p>
+      <p><b>📅 달력</b> · 기념일, 첫 만남, 약속 등을 새 일정으로 저장하거나 기존 일정에 덧붙여요. 대화 첫 줄에 인식 가능한 날짜가 있으면 해당 날짜가 추천돼요. 없으면 달력에서 선택한 날짜(없으면 오늘)를 사용해요. 시간선과 날짜를 직접 확인·수정하고 제목을 입력한 뒤 저장해 주세요. 예: 대화 첫 줄이 2028.04.27이라면 2028년 4월 27일 일정으로 저장할 수 있어요.</p>
+      <p><b>☑️ 체크리스트</b> · 약속이나 해야 할 일을 체크 항목으로 추가해요. 새 목록을 만들거나 기존 목록을 선택할 수 있어요.</p>
+      <p>복사된 기록은 원본 북마크와 별개예요. 북마크만 저장해도 달력에 일정이 자동 생성되지는 않아요. 복사 완료 후 ‘보기’에서 추가한 기록을 바로 열 수 있어요.</p></details>
+      <details><summary>6. 북마크 아이콘과 조아바 등록</summary><p>북마크 탭 → 설정 ▾ → ‘채팅 화면에 북마크 아이콘 표시’를 켜면 🔖 바로가기 아이콘이 나타나요. 끌어서 위치를 옮길 수 있어요. 조아바에서 ＋ → ‘화면에서 버튼 골라 넣기’ → 🔖 아이콘을 골라 등록해 보세요. 북마크만 바로 열 수 있어요. 이 아이콘은 처음에는 OFF 상태예요.</p></details>
+      <details><summary>7. 저장 위치와 백업</summary><p>북마크와 개인 메모는 현재 채팅방별로 이 브라우저에 저장해요. 핸드폰과 컴퓨터 사이에서 자동으로 동기화되지 않아요. 설정 ▾ → ‘북마크 백업’으로 파일을 저장하고 다른 기기의 같은 채팅방에서 ‘북마크 복원’을 눌러 주세요. 기존 북마크는 유지하고 중복은 제외해요. 백업에는 대화 원문이 포함되므로 공유에 주의해 주세요. 사이트 데이터를 삭제하면 저장 기록이 사라질 수 있어요.</p></details>
     </section></details>
     <div class="row previewbar"><small>펼쳤을 때</small>
       <div id="lines" role="group" aria-label="미리보기 길이"><button data-count="3">3줄</button><button data-count="5">5줄</button><button data-count="10">10줄</button><button data-count="all">전체</button></div>
@@ -1101,13 +1140,14 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     <small id="lastMove" hidden></small>
     <p id="note" role="status"></p>
     <div class="row summary"><strong id="count"></strong><div id="summaryTools"><button id="expandAll">모두 펼치기</button><button id="foldAll">모두 접기</button></div></div>
-    <div id="marks"></div>
-    <small class="foot">이 브라우저에만 저장해요. •••에서 백업할 수 있어요.</small>
+    <div id="searchRow" hidden><input id="searchMarks" type="search" placeholder="대사·메모 검색" aria-label="북마크 검색"><button id="onlyPinned" aria-pressed="false" title="고정 항목만 보기">📌</button><button id="orderMarks" title="정렬 변경">최신순</button></div>
+    <div id="marks"></div><div id="noMatch" class="empty" hidden>조건에 맞는 북마크가 없어요.</div>
+    <small class="foot">이 브라우저에만 저장해요. 설정에서 백업할 수 있어요.</small>
   </section>
   <div id="shade" hidden></div>
   <div id="editor" hidden role="dialog" aria-modal="true" aria-label="대표 문장 선택"></div>
   <div id="bar" hidden><span id="msg" role="status"></span><button id="cancel">취소</button></div>
-  <div id="arrival" hidden><span aria-hidden="true" style="font-size:26px">💜</span><div class="arrival-copy" role="status" aria-live="polite"><b>북마크를 찾았어요!</b><small>소중하게 간직한 장면에 도착했어요.</small><small id="arrivalDetail"></small></div><button id="dismissArrival" aria-label="도착 알림 닫기">×</button></div>
+  <div id="arrival" hidden role="status" aria-live="polite"><span class="moon" aria-hidden="true">☾</span><b id="toastText">북마크 발견 ✧</b><small id="arrivalDetail"></small></div>
 `;
   document.documentElement.appendChild(host);
   const $=id=>ui.getElementById(id);
@@ -1261,25 +1301,27 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
 
   let arrivalTimer;
   function hideArrival(){clearTimeout(arrivalTimer);$('arrival').hidden=true;}
-  $('dismissArrival').onclick=hideArrival;
   function showArrival(t,mark){
     if(t.room!==room()||rid!==t.room||mode!=='notice'||document.hidden)return;
     $('arrivalDetail').textContent=[sceneInfo(mark).turn,((performance.now()-t.started)/1000).toFixed(1)+'초'].filter(Boolean).join(' · ');
+    $('toastText').textContent='북마크 발견 ✧';
+    $('bar').hidden=true;
     $('arrival').hidden=false;
-    arrivalTimer=setTimeout(hideArrival,2500);
+    arrivalTimer=setTimeout(()=>{if(mode==='notice')show('idle');else hideArrival();},2100);
   }
   function show(next,message='') {
     hideArrival();
     clearTimeout(timer);
     mode=next;
     $('bar').classList.remove('manual');
+    $('bar').dataset.mode=next;
     if(next==='panel'){
       host.style.cssText='display:block';mountArchive(host);
     }else{
       undockArchive(host);
       host.style.cssText='all:initial;font:14px/1.5 system-ui,-apple-system,sans-serif;color:#f3eefb;color-scheme:dark;overflow-wrap:anywhere;word-break:keep-all;position:fixed;width:0;height:0;left:0;top:0;z-index:2147483646';
     }
-    reflect();
+    reflect();scheduleReplyScan();
     $('shade').hidden=next!=='edit';
     $('editor').classList.remove('personal','sending');
     if(next==='edit'){$('editor').setAttribute('aria-label','대표 문장 선택');fitEditor();}
@@ -1298,6 +1340,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     const id=room();
     if (id===rid) return;
     rid=id; task=null; head=null; clearFlash();
+    $('searchMarks').value='';pinnedOnly=false;newestFirst=true;clearReplyButtons();scheduleReplyScan();
     $('lastMove').hidden=true; $('lastMove').textContent='';
     $('marks').replaceChildren(); $('note').textContent='';
     show('idle');
@@ -1308,6 +1351,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     return items;
   }
   function persist(items) {
+    replyCache=null;replyMatches=new WeakMap();
     if (items.length) localStorage.setItem(key(rid),JSON.stringify(items));
     else localStorage.removeItem(key(rid));
   }
@@ -1516,6 +1560,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
         <label>추가할 곳<select id="target"></select></label>
         <label id="dateLabel">날짜<input type="date" id="date"></label>
         <small id="dateHint"></small>
+        <small id="copyHint"></small>
         <label id="nameLabel">제목 (비우면 자동 입력)<input id="title" type="text"></label>
       </div><div class="feedback" id="result" role="status"></div>
       <div class="row"><button class="primary" id="commit">추가</button></div>`;
@@ -1544,6 +1589,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     }
     function update(){
       const isNew=!target.value;
+      $('copyHint').textContent=['새 메모 또는 기존 메모 끝에 복사해요.','시간선·날짜·추가할 일정을 확인하고 저장해 주세요.','새 목록 또는 기존 목록에 체크 항목으로 추가해요.'][dest];
       $('nameLabel').hidden=!isNew;
       $('dateLabel').hidden=$('dateHint').hidden=dest!==1||!isNew;
       const unavailable=raw[dest]===undefined||(dest!==0&&raw[1]===undefined);
@@ -1631,13 +1677,28 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   for(const id of ['expandAll','foldAll'])$(id).onclick=()=>{
     for(const card of $('marks').children)card.expand?.(id==='expandAll');
   };
-  function sortMarks(items){return items.sort((a,b)=>Number(b.pinned===true)-Number(a.pinned===true)||b.at-a.at);}
+  let pinnedOnly=false,newestFirst=true;
+  function sortMarks(items){return items.sort((a,b)=>Number(b.pinned===true)-Number(a.pinned===true)||(newestFirst?b.at-a.at:a.at-b.at));}
+  function applyFilter(reorder=false){
+    const root=$('marks'),all=[...root.querySelectorAll('article')];
+    if(reorder)for(const c of all.sort((a,b)=>Number(!!b.mark.pinned)-Number(!!a.mark.pinned)||(newestFirst?b.mark.at-a.mark.at:a.mark.at-b.mark.at)))root.append(c);
+    const term=clean($('searchMarks').value).toLocaleLowerCase();
+    let shown=0;
+    for(const c of all){const m=c.mark;c.hidden=(pinnedOnly&&!m.pinned)||(!!term&&!c.searchText().includes(term));if(!c.hidden)shown++;}
+    $('count').textContent=(term||pinnedOnly?'검색 결과 '+shown+' / '+all.length+'개':'이 방의 북마크 '+all.length+'개');
+    $('noMatch').hidden=!all.length||!!shown;
+    $('onlyPinned').setAttribute('aria-pressed',String(pinnedOnly));
+    $('orderMarks').textContent=newestFirst?'최신순':'오래된순';
+  }
+  $('searchMarks').oninput=()=>applyFilter();
+  $('onlyPinned').onclick=()=>{pinnedOnly=!pinnedOnly;applyFilter();};
+  $('orderMarks').onclick=()=>{newestFirst=!newestFirst;applyFilter(true);};
   function panel(note='') {
     sync(); if(!rid) return;
     if(current!==rid){changeRoom();return;}
     if(task)cancel();
     show('panel'); readLines();
-    $('shortcut').checked=shortcut;
+    $('shortcut').checked=shortcut;$('replyButtons').checked=replyEnabled;
     $('prefs').hidden=true;$('settings').setAttribute('aria-expanded','false');$('guide').open=false;
     $('count').textContent='이 방의 북마크';
     if(!note&&document.getElementById('pocket-archive-turn-test'))note='단독 아카이브도 켜져 있어요. 중복 실행을 피하려면 단독판을 끄고 새로고침해 주세요.';
@@ -1645,7 +1706,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     const root=$('marks'); root.replaceChildren();
     try {
       const items=load();
-      $('summaryTools').hidden=!items.length;
+      $('summaryTools').hidden=$('searchRow').hidden=!items.length;
       $('count').textContent='이 방의 북마크 '+items.length+'개';
       if (!items.length) root.innerHTML='<div class="empty"><b>다시 읽고 싶은 장면이 있나요?</b>‘대화 저장’을 누른 뒤 채팅에서<br>마음에 드는 대사나 서술을 눌러 주세요.</div>';
       for (const mark of sortMarks(items)) {
@@ -1657,7 +1718,8 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
         row.className='moves';details.className='details';
         const mine=document.createElement('div'),memo=document.createElement('span');
         mine.className='mine';
-        const refresh=()=>{memo.textContent=mark.memo||'';edit.textContent=mark.memo?'메모 수정':'메모 추가';};
+        const memoHint=document.createElement('p');memoHint.className='memoHint';
+        const refresh=()=>{memo.textContent=mark.memo||'';edit.textContent=mark.memo?'메모 수정':'메모 추가';memoHint.hidden=!mark.memo?.trim();memoHint.textContent=mark.memo?'✎ '+clean(mark.memo):'';};
         const edit=action('메모 추가',()=>editMemo(mark,refresh,edit));
         edit.className='memoBtn';refresh();mine.append(memo,edit);
         const extra=document.createElement('div');extra.className='extra';
@@ -1682,16 +1744,19 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
             const sorted=sortMarks(records),cards=new Map(Array.from(root.children,c=>[c.dataset.uid,c]));
             for(const saved of sorted){const node=cards.get(saved.uid);if(node)root.append(node);}
             $('note').textContent=mark.pinned?'상단에 고정했어요.':'고정을 해제했어요.';
-            pin.focus({preventScroll:true});anchor();
+            applyFilter();if(!card.hidden){pin.focus({preventScroll:true});anchor();}
           }catch{$('note').textContent='고정 설정을 저장하지 못했어요.';}
         });
-        pin.className='pin';card.dataset.uid=mark.uid;
+        pin.className='pin';card.dataset.uid=mark.uid;card.mark=mark;card.searchText=()=>clean([mark.text,mark.memo,when.textContent].join(' ')).toLocaleLowerCase();
+        const pinTag=document.createElement('span');pinTag.className='pinTag';pinTag.textContent='📌';
         function paintPin(){
           pin.textContent=mark.pinned===true?'📌 해제':'📌 고정';
           pin.setAttribute('aria-pressed',String(mark.pinned===true));
-          card.classList.toggle('pinned',mark.pinned===true);
+          card.classList.toggle('pinned',mark.pinned===true);pinTag.hidden=!mark.pinned;
         }
-        paintPin();meta.append(when,pin,fold);
+        paintPin();const menu=document.createElement('div');menu.className='cardmenu';menu.hidden=true;
+        const more=action('•••',()=>{menu.hidden=!menu.hidden;more.setAttribute('aria-expanded',String(!menu.hidden));});more.className='more';more.setAttribute('aria-label','북마크 더보기');more.setAttribute('aria-expanded','false');
+        meta.append(pinTag,when,more);
         const view=action('저장본',()=>{
           full=!full;renderBody(body,mark,full);body.scrollTop=0;
           view.textContent=full?'미리보기':'저장본';anchor();
@@ -1704,7 +1769,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
         card.refresh=()=>{
           full=false;view.textContent='저장본';
           quote.textContent=quoteRange(mark)?'대표 문장 변경':'대표 문장 지정';
-          fold.textContent=expanded?'접기':'펼치기';
+          fold.textContent=expanded?'접기':'내용 펼치기';
           fold.setAttribute('aria-expanded',String(expanded));
           details.hidden=!expanded;
           if(expanded)renderBody(body,mark,false);
@@ -1726,7 +1791,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
           expanded=next;card.refresh();if(focus)anchor();
         };
         card.refresh();
-        row.append(action('이 턴으로 가기',()=>jump(mark)),copy);
+        row.append(action('이 턴으로 가기',()=>jump(mark)),fold);
         extra.append(view,action('초반부터 찾기',()=>jump(mark,true)),action('삭제',()=>{
           if(!confirm('이 북마크와 개인 메모를 삭제할까요? 채팅 원문은 그대로 남아요.'))return;
           sync();if(rid!==mark.room)return;
@@ -1735,12 +1800,220 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
         }));
         extra.lastElementChild.className='remove';
         const lower=action('접기',()=>card.expand(false,true));lower.className='lower';
-        details.append(mine,quote,extra,lower);
-        card.append(meta,body,row,reportBox,details);root.append(card);
+        const earlyBtn=extra.children[1],removeBtn=extra.children[2];
+        menu.append(pin,quote,copy,earlyBtn,mine,removeBtn);
+        details.append(view,lower);
+        card.append(meta,body,memoHint,row,reportBox,details,menu);root.append(card);
       }
+      applyFilter();
     } catch { root.textContent='북마크를 읽을 수 없어요. 브라우저의 사이트 저장 권한을 확인해 주세요.'; }
     outerPanel.scrollTop=0;
   }
+  // Quick-save controls belong to each visible AI reply's scroll layer.
+  // They occupy no layout space and do not follow viewport coordinates.
+  const replyKey='pocket-archive:reply-buttons:test-v1';
+  let replyEnabled=false,replyTimer=0,replyFrame=0,replyObserver=null,replyMutation=null,replyResize=null;
+  try{replyEnabled=localStorage.getItem(replyKey)==='1'}catch{}
+  const quickAnchor='data-pm-quick-anchor',quickHost='data-pm-quick-host';
+  const quickStyle=document.createElement('style');
+  quickStyle.textContent='[data-pm-quick-anchor]{position:relative!important}';
+  document.documentElement.append(quickStyle);
+  const quickCSS='<style>button{all:initial;position:absolute;right:0;bottom:0;pointer-events:auto;display:grid;place-items:center;width:34px;height:34px;cursor:pointer;touch-action:manipulation;box-sizing:border-box;color:#ae97ce;-webkit-tap-highlight-color:transparent;background:transparent;border:0;box-shadow:none}button:focus-visible{outline:1px solid #ae97ce;border-radius:6px}button:hover{color:#c8b4e9}button i{display:block;width:13px;height:17px;background:currentColor;clip-path:polygon(evenodd,0 0,100% 0,100% 100%,50% 74%,0 100%,0 0,13% 11%,13% 79%,50% 60%,87% 79%,87% 11%,13% 11%)}button[data-saved="true"]{color:#c9a4f4}button[data-saved="true"] i{clip-path:polygon(0 0,100% 0,100% 100%,50% 74%,0 100%)}</style>';
+  const observed=new Set(),visible=new Set(),buttons=new Map();
+  let replyCache=null,replyCacheRoom='',replyMatches=new WeakMap(),replyRoles=new WeakMap(),unsafeAnchors=new WeakSet();
+  function removeReply(g){
+    const entry=buttons.get(g);if(!entry)return;
+    buttons.delete(g);replyResize?.unobserve(g);entry.host.remove();
+    if(entry.positioned)g.removeAttribute(quickAnchor);
+  }
+  function clearReplyButtons(){for(const g of [...buttons.keys()])removeReply(g);}
+  function stopReplyTracking(){
+    clearTimeout(replyTimer);replyTimer=0;cancelAnimationFrame(replyFrame);replyFrame=0;
+    replyObserver?.disconnect();replyMutation?.disconnect();replyResize?.disconnect();
+    replyObserver=replyMutation=replyResize=null;observed.clear();visible.clear();
+    replyMatches=new WeakMap();replyRoles=new WeakMap();unsafeAnchors=new WeakSet();clearReplyButtons();
+  }
+  function mountReply(g){
+    if(unsafeAnchors.has(g))return null;
+    // If a virtualized row was cloned, drop only our own orphan markers.
+    for(const child of [...g.children])if(child.hasAttribute(quickHost))child.remove();
+    if(g.hasAttribute(quickAnchor))g.removeAttribute(quickAnchor);
+    // A new containing block must not relocate existing absolute native UI.
+    const positioned=getComputedStyle(g).position==='static';
+    if(positioned){
+      for(const el of g.querySelectorAll('*')){
+        if(el.offsetParent && !g.contains(el.offsetParent) && getComputedStyle(el).position==='absolute'){
+          unsafeAnchors.add(g);return null;
+        }
+      }
+      g.setAttribute(quickAnchor,'');
+      if(getComputedStyle(g).position==='static'){g.removeAttribute(quickAnchor);return null;}
+    }
+    const h=document.createElement('span');h.setAttribute(quickHost,'');
+    h.style.cssText='all:initial!important;position:absolute!important;display:block!important;right:0!important;bottom:0!important;width:0!important;height:0!important;pointer-events:none!important;overflow:visible!important;z-index:1!important';
+    const ui=h.attachShadow({mode:'open'});ui.innerHTML=quickCSS;
+    const b=document.createElement('button');b.type='button';b.title='답변 북마크';
+    const glyph=document.createElement('i');glyph.setAttribute('aria-hidden','true');b.append(glyph);
+    b.onclick=e=>{e.preventDefault();e.stopImmediatePropagation();saveReply(g,b);};
+    ui.append(b);g.append(h);
+    const entry={host:h,b,positioned};buttons.set(g,entry);replyResize?.observe(g);
+    return entry;
+  }
+  const replyMarkdown='.wrtn-markdown,.markdown-body';
+  const userRole='[data-role="user"],[data-message-role="user"],[data-author-role="user"],[data-is-user-message="true"],.rounded-lg.break-all';
+  const aiRole='[data-role="assistant"],[data-message-role="assistant"],[data-author-role="assistant"],[data-is-user-message="false"],[data-role="bot"],[data-message-role="bot"],[data-author-role="bot"]';
+  // Do not infer an AI reply from markdown alone: user messages use it too.
+  function classifyReply(g){
+    const md=g.querySelector(replyMarkdown);
+    if(!md)return false;
+    if(g.matches(userRole)||md.closest(userRole))return false;
+    const belongs=el=>el.closest(G)===g;
+    let affirmative=g.matches(aiRole)||!!md.closest(aiRole);
+    // React metadata is optional. Read only the closest message component.
+    try{
+      let reactRole=null;
+      for(let el=md;el;el=el.parentElement){
+        const key=Object.keys(el).find(k=>k.startsWith('__reactFiber$'));
+        let f=key?el[key]:null,root=f;
+        for(let j=0;root?.return&&j<500;j++)root=root.return;
+        if(root?.stateNode?.current&&root.stateNode.current!==root)f=f?.alternate;
+        for(let i=0;f&&i<100;i++,f=f.return){
+          const p=f.memoizedProps;
+          if(typeof p?.isUserMessage==='boolean'&&(typeof p.content==='string'||typeof p.messageId==='string'||typeof p.message?.content==='string')){
+            reactRole=p.isUserMessage;break;
+          }
+        }
+        if(reactRole!==null||el===g)break;
+      }
+      if(reactRole===true)return false;
+      if(reactRole===false)affirmative=true;
+    }catch{}
+    // Optional visible turn badge and native response controls. Never depend
+    // on a third-party badge being present, or interpret authored story text.
+    for(const badge of g.querySelectorAll('.memo-turn-badge')){
+      if(!belongs(badge)||badge.closest(replyMarkdown))continue;
+      const m=clean(badge.textContent).match(/^\d[\d,]*\s*턴(?:\s+(답변))?(?:\s*[·|]|$)/);
+      if(m&&!m[1])return false;
+      if(m?.[1])affirmative=true;
+    }
+    if(affirmative)return true;
+    for(const b of g.querySelectorAll('button,[role="button"]')){
+      if(!belongs(b)||b.closest(replyMarkdown))continue;
+      const label=clean([b.getAttribute('aria-label'),b.getAttribute('title'),b.textContent].filter(Boolean).join(' '));
+      if(/^(?:답변\s*비교\s*\d+\s*\/|답변\s*(?:재생성|다시 생성)|(?:재생성|리롤)(?:\s|$)|regenerate(?:\s|$))/i.test(label))return true;
+    }
+    return false;
+  }
+  function allowedReply(g,fresh=false){
+    if(!g?.isConnected||g.closest('[hidden],[aria-hidden="true"],[role="dialog"]')||g.querySelector('textarea,[contenteditable="true"]'))return false;
+    if(fresh||!replyRoles.has(g))replyRoles.set(g,classifyReply(g));
+    return replyRoles.get(g)===true;
+  }
+  function quickStatus(message){
+    if(mode!=='idle')return;
+    $('toastText').textContent=message;$('arrivalDetail').textContent='';$('arrival').hidden=false;
+    clearTimeout(arrivalTimer);arrivalTimer=setTimeout(hideArrival,1900);
+  }
+  function saveReply(g,b){
+    if(!replyEnabled||mode!=='idle'||panelOpen||task||!rid||rid!==room()||!allowedReply(g,true))return;
+    const info=readGroup(g);
+    if(!info){quickStatus('답변이 끝난 뒤 다시 눌러 주세요');return;}
+    try{
+      const items=load();
+      if(items.some(m=>['exact','text'].includes(compareMark(m,info)))){quickStatus('이미 저장한 북마크예요');}
+      else{const at=Date.now();items.unshift({...info,room:rid,at,uid:at+'-'+Math.random().toString(36).slice(2)});persist(items);quickStatus('북마크 저장 ✧');}
+      b.dataset.saved='true';b.setAttribute('aria-label','저장된 답변');
+    }catch{quickStatus('저장하지 못했어요');}
+  }
+  function drawReplyButtons(){
+    replyFrame=0;
+    if(!replyEnabled||!rid||rid!==room()||mode!=='idle'||panelOpen||task||document.hidden){clearReplyButtons();return;}
+    if(!replyCache||replyCacheRoom!==rid){let items;try{items=load()}catch{items=[]}replyCache=new Map();replyCacheRoom=rid;for(const m of items){if(!replyCache.has(m.gid))replyCache.set(m.gid,[]);replyCache.get(m.gid).push(m);}}
+    const byGroup=replyCache;
+    const keep=new Set();
+    for(const g of visible){
+      if(keep.size>=6)break;
+      if(!allowedReply(g))continue;
+      let entry=buttons.get(g);
+      if(entry&&entry.host.parentElement!==g){removeReply(g);entry=null;}
+      const r=g.getBoundingClientRect();
+      if(r.width<65||r.height<34||!g.getClientRects().length)continue;
+      // Right/bottom offsets are local to the reply. The browser moves the
+      // host and its native controls together, including compositor scrolling.
+      const scaleX=g.offsetWidth?r.width/g.offsetWidth:1,scaleY=g.offsetHeight?r.height/g.offsetHeight:1;
+      if(!scaleX||!scaleY)continue;
+      const rightBorder=Math.max(0,g.offsetWidth-g.clientWidth-g.clientLeft);
+      const bottomBorder=Math.max(0,g.offsetHeight-g.clientHeight-g.clientTop);
+      const right=r.right-rightBorder*scaleX, bottom=r.bottom-bottomBorder*scaleY;
+      const y=bottom-34*scaleY;
+      const near=[...g.querySelectorAll('button,a[href],[role="button"]')].map(el=>el.getBoundingClientRect()).filter(a=>a.width>0&&a.height>0&&a.top<bottom&&a.bottom>y);
+      let shift=0;
+      for(;shift+34<=g.clientWidth&&near.some(a=>a.left<right-shift*scaleX&&a.right>right-(shift+34)*scaleX);shift+=36){}
+      if(shift+34>g.clientWidth)continue;
+      if(!entry)entry=mountReply(g);
+      if(!entry)continue;
+      const b=entry.b;
+      const matches=byGroup.get(groupId(g));let saved=replyMatches.get(g);if(saved===undefined){const live=matches?.length?readGroup(g):null;saved=!!live&&matches.some(m=>['exact','text'].includes(compareMark(m,live)));replyMatches.set(g,saved);}
+      b.dataset.saved=String(saved);b.setAttribute('aria-label',saved?'저장된 답변':'이 답변 북마크 저장');
+      const offset=shift+'px';if(b.style.right!==offset)b.style.right=offset;
+      keep.add(g);
+    }
+    for(const g of [...buttons.keys()])if(!keep.has(g))removeReply(g);
+  }
+  function scheduleReplyDraw(){if(!replyFrame)replyFrame=requestAnimationFrame(drawReplyButtons);}
+  function scanReplies(){
+    replyTimer=0;
+    if(!replyEnabled||!rid||!('IntersectionObserver' in window)){stopReplyTracking();return;}
+    if(mode!=='idle'||task||panelOpen||document.hidden){clearReplyButtons();return;}
+    if(!replyObserver){
+      replyObserver=new IntersectionObserver(entries=>{for(const e of entries){if(e.isIntersecting)visible.add(e.target);else visible.delete(e.target);}scheduleReplyDraw();});
+      if('ResizeObserver' in window)replyResize=new ResizeObserver(()=>scheduleReplyDraw());
+      replyMutation=new MutationObserver(records=>{
+        let structural=false,changed=false;
+        for(const r of records){
+          const target=r.target.nodeType===1?r.target:r.target.parentElement;
+          if(target?.closest?.('['+quickHost+']'))continue;
+          const nodes=r.type==='childList'?[...r.addedNodes,...r.removedNodes]:[];
+          const g=target?.closest?.(G);
+          if(nodes.length&&nodes.every(n=>n.nodeType===1&&n.hasAttribute(quickHost))){
+            // React can replace the host; our own insert/removal must not
+            // restart the observer or invalidate the answer.
+            if(g&&buttons.has(g)&&buttons.get(g).host.parentElement!==g)changed=true;
+            continue;
+          }
+          if(g){replyMatches.delete(g);replyRoles.delete(g);unsafeAnchors.delete(g);if(visible.has(g))changed=true;}
+          if(nodes.some(n=>n.nodeType===1&&(n.matches?.(G)||n.querySelector?.(G))))structural=true;
+          if(r.type==='attributes'&&g&&r.attributeName==='data-message-group-id')structural=true;
+        }
+        if(structural)scheduleReplyScan();else if(changed)scheduleReplyDraw();
+      });
+      replyMutation.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['data-message-group-id','data-message-id','hidden','aria-hidden','data-role','data-message-role','data-author-role','data-is-user-message','class','title','aria-label','style']});
+    }
+    for(const g of observed)if(!g.isConnected){replyObserver.unobserve(g);observed.delete(g);visible.delete(g);removeReply(g);}
+    for(const g of list())if(!observed.has(g)){
+      if(!buttons.has(g)){
+        for(const child of [...g.children])if(child.hasAttribute(quickHost))child.remove();
+        g.removeAttribute(quickAnchor);
+      }
+      observed.add(g);replyObserver.observe(g);
+    }
+    scheduleReplyDraw();
+  }
+  function scheduleReplyScan(){
+    if(!replyEnabled){stopReplyTracking();return;}
+    if(mode!=='idle'||panelOpen||task){stopReplyTracking();return;}
+    if(!replyTimer)replyTimer=setTimeout(scanReplies,250);
+  }
+  $('replyButtons').onchange=()=>{
+    const next=$('replyButtons').checked;
+    try{localStorage.setItem(replyKey,next?'1':'0');replyEnabled=next;scheduleReplyScan();}
+    catch{$('replyButtons').checked=replyEnabled;$('note').textContent='빠른 저장 설정을 저장하지 못했어요.';}
+  };
+  // No per-scroll measurements: the local reply host scrolls natively.
+  window.addEventListener('resize',()=>{if(replyEnabled)scheduleReplyDraw();},{passive:true});
+  window.visualViewport?.addEventListener('resize',()=>{if(replyEnabled)scheduleReplyDraw();},{passive:true});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearReplyButtons();else scheduleReplyScan();});
+  window.addEventListener('storage',e=>{if(e.key===key(rid)){replyCache=null;replyMatches=new WeakMap();scheduleReplyDraw();}});
   function capture(e) {
     if (mode!=='pick'||e.composedPath().includes(host)) return;
     sync(); if(mode!=='pick') return;
@@ -1762,17 +2035,65 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
       panel('저장했어요 · '+(info.mid?'메시지 ID와 본문 확인':'그룹과 본문으로 확인'));
     } catch { panel('저장하지 못했어요. 브라우저의 저장 권한과 남은 공간을 확인해 주세요.'); }
   }
-  function flash(g) {
+  // Keep the arrival marker above opaque message cards. A virtualized
+  // oldest-message row can be replaced shortly after a successful landing.
+  // Follow only the verified saved reply; never move the conversation here.
+  function flash(g,mark) {
     clearFlash();
-    const old=g.style.getPropertyValue('box-shadow'), priority=g.style.getPropertyPriority('box-shadow');
-    g.style.setProperty('box-shadow','inset 0 0 0 3px #9871d6, inset 0 0 0 200vmax #a57ae52b','important');
-    const value=g.style.getPropertyValue('box-shadow');
-    const done=setTimeout(()=>clearFlash(),2600);
+    const overlay=document.createElement('div');
+    overlay.id='pm-archive-highlight';
+    overlay.setAttribute('aria-hidden','true');
+    overlay.style.cssText='all:initial;display:none;position:fixed;box-sizing:border-box;pointer-events:none;z-index:2147482990;border:3px solid #a884ee;border-radius:10px;background:rgba(161,111,235,.09);box-shadow:inset 0 0 13px #a884ee35,0 0 10px #a884ee66';
+    document.documentElement.append(overlay);
+    const owner=rid;
+    let target=null,watch=null,dirty=false,restore=()=>{},frame=0,finished=false;
+    function detach(){
+      watch?.disconnect();watch=null;restore();restore=()=>{};target=null;
+      overlay.style.display='none';
+    }
+    function attach(next){
+      detach();target=next;dirty=false;
+      const old=next.style.getPropertyValue('box-shadow'),priority=next.style.getPropertyPriority('box-shadow');
+      next.style.setProperty('box-shadow','inset 0 0 0 3px #9871d6, inset 0 0 0 200vmax #a57ae52b','important');
+      const value=next.style.getPropertyValue('box-shadow');
+      restore=()=>{if(next.style.getPropertyValue('box-shadow')===value)next.style.setProperty('box-shadow',old,priority);};
+      watch=new MutationObserver(()=>{dirty=true;queue();});
+      watch.observe(next,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['data-message-group-id','data-message-id','hidden','aria-hidden','data-cpb-fold']});
+    }
+    const isMatch=next=>{if(!next?.isConnected||next.hasAttribute('data-cpb-fold')||groupId(next)!==mark.gid)return false;const match=compareMark(mark,readGroup(next));return match==='exact'||match==='text';};
+    function paint(){
+      frame=0;
+      if(finished)return;
+      if(room()!==owner||rid!==owner||document.hidden){clearFlash();return;}
+      if(target&&(!target.isConnected||groupId(target)!==mark.gid||target.hasAttribute('data-cpb-fold')))detach();
+      if(target&&dirty){dirty=false;if(!isMatch(target))detach();}
+      if(!target){
+        const next=find(list(),mark);
+        if(!isMatch(next))return;
+        attach(next);
+      }
+      const r=target.getBoundingClientRect(),view=bounds(scroller(target)),vv=window.visualViewport;
+      const left=Math.max(vv?.offsetLeft||0,r.left+1),right=Math.min((vv?.offsetLeft||0)+(vv?.width||innerWidth),r.right-1);
+      const top=Math.max(view.top+1,r.top+1),bottom=Math.min(view.bottom-1,r.bottom-1);
+      if(right-left<12||bottom-top<12){overlay.style.display='none';return;}
+      overlay.style.left=left+'px';overlay.style.top=top+'px';
+      overlay.style.width=(right-left)+'px';overlay.style.height=(bottom-top)+'px';
+      overlay.style.display='block';
+    }
+    function queue(){if(!finished&&!frame)frame=requestAnimationFrame(paint);}
+    attach(g);
+    window.addEventListener('scroll',queue,{capture:true,passive:true});
+    window.addEventListener('resize',queue,{passive:true});
+    window.visualViewport?.addEventListener('resize',queue,{passive:true});
+    window.visualViewport?.addEventListener('scroll',queue,{passive:true});
+    const follow=setInterval(queue,160),done=setTimeout(()=>clearFlash(),4200);
     clearFlash=()=>{
-      clearTimeout(done);
-      if(g.style.getPropertyValue('box-shadow')===value) g.style.setProperty('box-shadow',old,priority);
-      clearFlash=()=>{};
+      finished=true;clearInterval(follow);clearTimeout(done);cancelAnimationFrame(frame);
+      window.removeEventListener('scroll',queue,true);window.removeEventListener('resize',queue);
+      window.visualViewport?.removeEventListener('resize',queue);window.visualViewport?.removeEventListener('scroll',queue);
+      detach();overlay.remove();clearFlash=()=>{};
     };
+    paint();
   }
   function valid(t) { return task===t && room()===t.room && !document.hidden; }
   function finish(t,msg) {
@@ -1784,7 +2105,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     const report=elapsed+' · '+t.route+(t.arrow?' · '+t.arrow:'')+' · 목록 '+t.count+'개 · '+msg;
     $('lastMove').textContent='최근 탐색 · '+report;
     $('lastMove').hidden=false;
-    show('notice',report);
+    show('notice',msg);
   }
   function find(groups,mark) {
     const matches=groups.filter(g=>groupId(g)===mark.gid);
@@ -1813,7 +2134,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
         if(steady<5) continue;
         result=compareMark(mark,readGroup(g));
         if(result==='exact'||result==='text') {
-          flash(g);
+          flash(g,mark);
           finish(t,result==='exact'?'도착했어요 · 메시지 ID와 본문 일치':'그룹과 본문 일치 · 개별 ID 미확인');
           showArrival(t,mark);return;
         }
@@ -2121,7 +2442,8 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
         const elapsed=Math.floor((now-t.started)/1000);
         if(fresh || lastPaint!==elapsed) {
           lastPaint=elapsed;
-          $('msg').textContent=t.route+' · 목록 '+groups.length+'개 · '+elapsed+'초'+(still>2500?' · 로딩 대기':'');
+          const label=still>2500?'대화 불러오는 중…':'북마크 찾는 중…';
+          if($('msg').textContent!==label)$('msg').textContent=label;
         }
         if(fresh) {
           if(split) moveFront(scroller(split.front),split); else edge(sc,true);
@@ -2225,7 +2547,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   show('idle');
   return {sync,reflect,busy:()=>!!task,open:()=>panel(),leave:()=>{
     if(mode==='panel'||mode==='edit'||mode==='pick'||mode==='notice'||task)cancel();
-    reflect();
+    reflect();scheduleReplyScan();
   }};
 })(panel);
 
@@ -2233,12 +2555,12 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
 let pmReleaseShown=false;
 function pmReleaseNotice(){
   if(pmReleaseShown||!room()||document.hidden)return;
-  const seen=PREFIX+'release-seen:2.1.0';
+  const seen=PREFIX+'release-seen:2.1.1';
   try{if(localStorage.getItem(seen)){pmReleaseShown=true;return;}}catch{}
   if(!chatComposer())return;
   pmReleaseShown=true;
   try{localStorage.setItem(seen,'1');}catch{}
-  const host=document.createElement('div');host.id='pm-release-210';
+  const host=document.createElement('div');host.id='pm-release-211';
   host.style.cssText='all:initial;position:fixed;inset:0;z-index:2147483647;display:block';
   const ui=host.attachShadow({mode:'open'});
   ui.innerHTML=`<style>
@@ -2254,11 +2576,14 @@ function pmReleaseNotice(){
   .ok{width:100%;font-weight:700;margin-top:6px}.x{position:absolute;right:12px;top:12px;min-height:34px;width:34px;background:transparent;border:0;font-size:20px}.foot{text-align:center;color:#c4addf;font-size:11px;margin-top:9px}
   button:focus-visible{outline:2px solid #ead5ff;outline-offset:2px}
   </style><div class="shade"><section class="notice" role="dialog" aria-modal="true" aria-labelledby="pm-release-title">
-  <button class="x" aria-label="업데이트 안내 닫기">×</button><div class="eyebrow">MY LITTLE ARCHIVE</div><div class="brand">Pocket Memo ♡</div><div class="version">ver. 2.1.0 UPDATE</div>
-  <h2 id="pm-release-title">🔖 소중한 순간을 간직해요!</h2>
-  <p>그남과 함께한 잊고 싶지 않은 대사와 장면들. 이제 포켓메모에 북마크로 간직해 보세요. ♡</p>
-  <ul><li>✦ 북마크 기능 추가</li><li>✦ 추억 속 장면으로 이동</li><li>✦ 메모·달력·체크리스트 연동</li></ul>
-  <p>북마크 이용 안내에서 상세 사용법과 조아바 등록 방법을 확인해 주세요!</p>
+  <button class="x" aria-label="업데이트 안내 닫기">×</button><div class="eyebrow">MY LITTLE ARCHIVE</div><div class="brand">Pocket Memo ♡</div><div class="version">ver. 2.1.1 UPDATE</div>
+  <h2 id="pm-release-title">🌙 조금 더 편리해진 포켓메모!</h2>
+  <p>랙시들의 소중한 순간을 더욱 쉽고 편하게 간직할 수 있도록 개선했어요. ♡</p>
+  <ul><li><strong>🔖 더 간편해진 북마크 저장</strong><br>AI 답변 하단의 작은 북마크 아이콘을 눌러 바로 저장할 수 있어요! 북마크 설정에서 빠른 저장 기능을 켜주세요.</li>
+  <li><strong>🪄 깔끔해진 북마크 관리</strong><br>검색·정렬·고정 항목 모아보기와 간결해진 목록으로 소중한 장면을 쉽게 찾아보세요.</li>
+  <li><strong>📅 기록 연동 이용 안내 강화</strong><br>북마크에 저장한 첫 만남, 고백, 기념일, 약속 등을 메모·달력·체크리스트에 기록하는 방법을 자세히 추가했어요.</li>
+  <li><strong>🌷 디자인 개선 및 안정화</strong><br>탐색·도착 알림을 더욱 작고 깔끔하게 변경하고, 북마크 표시 및 스크롤 안정성을 개선했어요.</li></ul>
+  <p>앞으로도 그남과의 소중한 순간을 포켓메모와 함께하세요! 💜</p>
   <button class="ok">확인했어요 ♡</button><div class="foot">Only 랙시 ✧</div>
   </section></div>`;
   const previous=document.activeElement;
