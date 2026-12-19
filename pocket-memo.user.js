@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Pocket Memo 💜
 // @namespace    pocket-memo-independent
-// @version      2.1.4
+// @version      2.1.5
 // @updateURL    https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @downloadURL  https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo.user.js
 // @icon         https://raw.githubusercontent.com/qwerty1816/pocket-memo/main/pocket-memo-icon.png
@@ -442,11 +442,10 @@ function launcherLayout(){return {width:document.documentElement.clientWidth||in
 function launcherVisibleBounds(){const v=window.visualViewport,l=launcherLayout();return {left:v?.offsetLeft||0,top:v?.offsetTop||0,width:v?.width||l.width,height:v?.height||l.height};}
 let launcherBounds=launcherLayout(),launcherPlaced=false;
 function clampLauncher(x,y,b={left:0,top:0,...launcherBounds}){const w=launcher.offsetWidth||28,h=launcher.offsetHeight||28;return {x:Math.max(b.left+4,Math.min(b.left+b.width-w-4,x)),y:Math.max(b.top+4,Math.min(b.top+b.height-h-4,y))};}
-function pmSceneExpanded(){return !!document.querySelector('[data-scene-comfort="expanded"]');}
 function launcherEditing(){const e=document.activeElement;return !!(e&&(e.matches('textarea,input,[contenteditable=true]')||e.closest('[contenteditable=true]')));}
 function launcherRectFits(r,b){return r.width>0&&r.height>0&&r.left>=b.left-1&&r.top>=b.top-1&&r.right<=b.left+b.width+1&&r.bottom<=b.top+b.height+1;}
 function persistLauncherPosition(p){try{localStorage.setItem(launcherKey,JSON.stringify(p))}catch{}}
-function chatComposer(){return [...document.querySelectorAll('.__chat_input_textarea[contenteditable=true],.tiptap.ProseMirror[contenteditable=true],[contenteditable=true][data-placeholder*=메시지],textarea[placeholder*=메시지]')].find(e=>e.getClientRects().length&&!root.contains(e)&&!e.closest('[role=dialog]'))}
+function chatComposer(){return [...document.querySelectorAll('.__chat_input_textarea[contenteditable=true],.tiptap.ProseMirror[contenteditable=true],[contenteditable=true][data-placeholder*=메시지],textarea[placeholder*=메시지]')].find(e=>e.getClientRects().length&&!root.contains(e)&&!e.closest('[role=dialog]')&&(e.closest('[data-scene-folded]')||getComputedStyle(e).visibility==='visible'))}
 // Protect the *rendered* composer shell, including its top HUD, send row,
  // and the band beneath a bottom-docked composer. Never modify native layers.
 function pmComposerCover(){
@@ -475,7 +474,9 @@ function pmComposerCover(){
  // Cover the entire lower chat band if the composer is docked near the
  // viewport bottom. This includes adjacent HUD and safe-area controls.
  const docked=bottom>=v.top+v.height-Math.max(44,Math.min(90,v.height*.14));
- if(docked){left=v.left;right=v.left+v.width;bottom=v.top+v.height;}
+ // Protect the bottom gap only across the composer's own horizontal span.
+ // The rest of a wide desktop viewport is not part of the editor.
+ if(docked)bottom=v.top+v.height;
  return {rect:{top:top-8,left:left-8,right:right+8,bottom:bottom+8},nodes};
 }
 function pmRectIntersects(a,b){return !!b&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;}
@@ -709,7 +710,7 @@ const pcCss=document.createElement('style');pcCss.textContent=`#pm-panel .pc-swi
 
 
 /* Pocket Memo 2.0 visual shell. Original memo/calendar/checklist logic and keys remain intact. */
-const pm2Version='2.1.4';
+const pm2Version='2.1.5';
 const pm2Css=document.createElement('style');
 pm2Css.textContent=`
 #pm-panel{--p2-bg:#211e2d;--p2-surface:#2b2739;--p2-card:#332e43;--p2-line:#49415a;--p2-text:#f4effb;--p2-muted:#b4a9c5;--p2-accent:#9c7cc7;top:4vh!important;right:4vw!important;left:auto!important;bottom:auto!important;width:min(900px,92vw)!important;height:min(790px,92dvh);max-height:92dvh!important;min-width:min(350px,90vw);min-height:300px;resize:both;overflow:auto!important;padding:18px!important;background:var(--p2-bg)!important;color:var(--p2-text)!important;border:1px solid #5b4c74!important;border-radius:20px!important;box-shadow:0 24px 80px #0009!important;scrollbar-color:#67547d transparent}
@@ -1188,9 +1189,9 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     </div>
     <div id="prefs" hidden>
       <label class="toggle"><input type="checkbox" id="shortcut">채팅 화면에 북마크 아이콘 표시</label>
-      <small>아이콘은 끌어서 옮길 수 있어요. 서사컨트롤러로 입력창을 확대해 작성하는 동안에는 북마크 버튼을 잠시 숨기고, 입력창이 줄어들면 다시 표시해요.</small>
+      <small>아이콘은 끌어서 옮길 수 있어요. 입력창 크기와 관계없이 아이콘을 유지해요. 입력창과 겹치거나 화면 밖으로 나갈 때만 임시로 안전한 위치로 옮겨요.</small>
       <label class="toggle"><input type="checkbox" id="replyButtons">AI 답변에 빠른 저장 버튼 표시</label>
-      <small>AI 답변의 작은 북마크를 누르면 저장되고, 한 번 더 누르면 저장 해제돼요. 개인 메모·대표 문장·상단 고정이 있는 북마크는 확인 후 해제해요. 해제 직후 실행 취소할 수 있어요. 입력창·HUD 등의 화면 요소와 겹치는 버튼은 숨겨요. 스크롤 중 잠시 숨겼다가 멈추면 안전한 위치의 버튼만 표시해요. 기본 OFF예요.</small>
+      <small>AI 답변의 작은 북마크를 누르면 저장되고, 한 번 더 누르면 저장 해제돼요. 개인 메모·대표 문장·상단 고정이 있는 북마크는 확인 후 해제해요. 해제 직후 실행 취소할 수 있어요. 스크롤 중에도 답변에 붙어 있어요. 입력창·HUD 등과 실제로 겹치거나 화면 밖으로 가려지는 버튼만 숨겼다가 안전해지면 다시 표시해요. 기본 OFF예요.</small>
       <div class="row"><button id="export">북마크 백업</button><button id="restore">북마크 복원</button></div>
       <input type="file" id="file" hidden accept=".json,application/json">
       <small>이 방의 북마크와 개인 메모만 백업해요. 복원할 때 기존 항목은 유지해요. 백업 파일에 대화 원문이 포함돼요.</small>
@@ -1230,7 +1231,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   const launchKey='pocket-archive:shortcut:v1';
   const xyKey=()=>launchKey+(innerWidth<=650?':mobile':':desktop');
   const quick=$('open');
-  let shortcut=false,drag=null,dragged=false,sceneExpansionActive=false;
+  let shortcut=false,drag=null,dragged=false;
   try{shortcut=localStorage.getItem(launchKey)==='1'}catch{}
   function place(x,y) {
     const b=launcherVisibleBounds();
@@ -1252,20 +1253,18 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     place(Number.isFinite(pos?.x)?pos.x:innerWidth-51,Number.isFinite(pos?.y)?pos.y:innerHeight*.36);
   }
   function reflect(){
-    const expanded=pmSceneExpanded();
-    // Scene Controller grows the composer in-place. Do not compete with it:
-    // preserve the shortcut's stored position and suspend only bookmark controls.
-    if(expanded!==sceneExpansionActive){sceneExpansionActive=expanded;scheduleReplyScan();}
-    const hide=!(shortcut&&rid&&!panelOpen&&mode==='idle'&&!expanded&&launcher.style.display!=='none'&&launcher.style.visibility!=='hidden');
+    // Expanding/focusing the composer is not a visibility switch. Keep the
+    // shortcut at its saved position unless the rendered geometry overlaps.
+    const hide=!(shortcut&&rid&&!panelOpen&&mode==='idle'&&launcher.style.display!=='none'&&launcher.style.visibility!=='hidden');
     if(quick.hidden!==hide){quick.hidden=hide;if(!hide)resetPoint();else drag=null;}
     else if(!hide&&!drag)resetPoint();
     // Low-frequency fallback for position-only changes (CSS animation,
     // virtualized rows, keyboard or a third-party HUD without resize events).
-    if(replyEnabled&&buttons.size&&!replyMotionTimer&&Date.now()-replySafetyAt>850)scheduleReplySafety();
+    if(replyEnabled&&buttons.size&&Date.now()-replySafetyAt>850)scheduleReplySafety();
   }
   // Immediate response to focus/blur-driven expansion; the existing room
   // visibility sync also recovers if the site's composer is replaced.
-  new MutationObserver(reflect).observe(document.documentElement,{subtree:true,attributes:true,attributeFilter:['data-scene-comfort']});
+  new MutationObserver(()=>{reflect();if(replyEnabled){scheduleReplyDraw();scheduleReplySafety();}}).observe(document.documentElement,{subtree:true,attributes:true,attributeFilter:['data-scene-comfort','data-scene-comfort-parent','data-scene-folded']});
   quick.onpointerdown=e=>{
     if(!e.isPrimary||e.button!==0)return;
     const r=quick.getBoundingClientRect();
@@ -1909,11 +1908,11 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   // They occupy no layout space and do not follow viewport coordinates.
   const replyKey='pocket-archive:reply-buttons:test-v1';
   let replyEnabled=false,replyTimer=0,replyFrame=0,replyObserver=null,replyMutation=null,replyResize=null;
-  let replySafetyFrame=0,replyMotionTimer=0,replySafetyAt=0,replyGuardResize=null,replyGuardNodes=new Set();
+  let replySafetyFrame=0,replySafetyAt=0,replyGuardResize=null,replyGuardNodes=new Set();
   try{replyEnabled=localStorage.getItem(replyKey)==='1'}catch{}
   const quickAnchor='data-pm-quick-anchor',quickHost='data-pm-quick-host';
   const quickStyle=document.createElement('style');
-  quickStyle.textContent='[data-pm-quick-anchor]{position:relative!important}html:has([data-scene-comfort="expanded"]) [data-pm-quick-host]{opacity:0!important;pointer-events:none!important}';
+  quickStyle.textContent='[data-pm-quick-anchor]{position:relative!important}';
   document.documentElement.append(quickStyle);
   const quickCSS='<style>button{all:initial;position:absolute;right:0;bottom:0;pointer-events:auto;display:grid;place-items:center;width:34px;height:34px;cursor:pointer;touch-action:manipulation;box-sizing:border-box;color:#ae97ce;-webkit-tap-highlight-color:transparent;background:transparent;border:0;box-shadow:none}button:focus-visible{outline:1px solid #ae97ce;border-radius:6px}button:hover{color:#c8b4e9}button i{display:block;width:13px;height:17px;background:currentColor;clip-path:polygon(evenodd,0 0,100% 0,100% 100%,50% 74%,0 100%,0 0,13% 11%,13% 79%,50% 60%,87% 79%,87% 11%,13% 11%)}button[data-saved="true"]{color:#c9a4f4}button[data-saved="true"] i{clip-path:polygon(0 0,100% 0,100% 100%,50% 74%,0 100%)}:host([data-pm-occluded]) button{visibility:hidden!important;pointer-events:none!important}</style>';
   const observed=new Set(),visible=new Set(),buttons=new Map();
@@ -1926,7 +1925,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   function clearReplyButtons(){for(const g of [...buttons.keys()])removeReply(g);}
   function stopReplyTracking(){
     clearTimeout(replyTimer);replyTimer=0;cancelAnimationFrame(replyFrame);replyFrame=0;
-    clearTimeout(replyMotionTimer);replyMotionTimer=0;cancelAnimationFrame(replySafetyFrame);replySafetyFrame=0;
+    cancelAnimationFrame(replySafetyFrame);replySafetyFrame=0;
     replyGuardResize?.disconnect();replyGuardResize=null;replyGuardNodes.clear();
     replyObserver?.disconnect();replyMutation?.disconnect();replyResize?.disconnect();
     replyObserver=replyMutation=replyResize=null;observed.clear();visible.clear();
@@ -2035,10 +2034,10 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
     }catch{quickStatus('북마크를 복원하지 못했어요');}
   }
   function saveReply(g,b){
-    if(!replyEnabled||pmSceneExpanded()||mode!=='idle'||panelOpen||task||!rid||rid!==room()||!allowedReply(g,true))return;
+    if(!replyEnabled||mode!=='idle'||panelOpen||task||!rid||rid!==room()||!allowedReply(g,true))return;
     const entry=buttons.get(g);
     // Never save an answer from an invisible or stale control under an overlay.
-    if(!entry||entry.b!==b||entry.host.hasAttribute('data-pm-occluded')||replyMotionTimer||!replyButtonSafe(g,entry,pmComposerCover().rect))return;
+    if(!entry||entry.b!==b||entry.host.hasAttribute('data-pm-occluded')||!replyButtonSafe(g,entry,pmComposerCover().rect))return;
     const info=readGroup(g);
     if(!info){quickStatus('답변이 끝난 뒤 다시 눌러 주세요');return;}
     try{
@@ -2138,7 +2137,11 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
       for(const el of stack){
         if(g.contains(el)||el.contains(g)||el.hasAttribute(quickHost))continue;
         for(let n=el,i=0;n&&!n.contains(g)&&i<12;n=n.parentElement,i++){
-          if(/^(fixed|sticky)$/.test(getComputedStyle(n).position))return false;
+          if(/^(fixed|sticky)$/.test(getComputedStyle(n).position)){
+            const a=n.getBoundingClientRect();
+            if(a.width>=v.width-2&&a.height>=v.height-2&&a.left<=v.left+2&&a.top<=v.top+2)continue;
+            return false;
+          }
         }
       }
     }
@@ -2151,7 +2154,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   function replySafety(){
     replySafetyFrame=0;replySafetyAt=Date.now();
     if(!buttons.size)return;
-    if(replyMotionTimer||pmSceneExpanded()||document.hidden||mode!=='idle'||panelOpen||task){hideQuickControls();return;}
+    if(document.hidden||mode!=='idle'||panelOpen||task){hideQuickControls();return;}
     const {rect,nodes}=pmComposerCover();
     if('ResizeObserver' in window){
       if(!replyGuardResize)replyGuardResize=new ResizeObserver(scheduleReplySafety);
@@ -2171,20 +2174,17 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   function scheduleReplySafety(){if(buttons.size&&!replySafetyFrame)replySafetyFrame=requestAnimationFrame(replySafety);}
   function replyOnMotion(){
     if(!replyEnabled||!replyObserver||mode!=='idle'||panelOpen||task)return;
-    // No per-scroll DOM scans or geometry reads. During inertial scrolling,
-    // suspend hit areas, then restore only the safe ones after settling.
-    hideQuickControls();
-    clearTimeout(replyMotionTimer);
-    replyMotionTimer=setTimeout(()=>{replyMotionTimer=0;scheduleReplySafety();},130);
+    // A scroll does not invalidate a correctly anchored button. Keep its
+    // DOM and visibility, and coalesce only actual occlusion checks per frame.
+    scheduleReplySafety();
   }
   function drawReplyButtons(){
     replyFrame=0;
-    if(!replyEnabled||pmSceneExpanded()||!rid||rid!==room()||mode!=='idle'||panelOpen||task||document.hidden){clearReplyButtons();return;}
+    if(!replyEnabled||!rid||rid!==room()||mode!=='idle'||panelOpen||task||document.hidden){clearReplyButtons();return;}
     if(!replyCache||replyCacheRoom!==rid){let items;try{items=load()}catch{items=[]}replyCache=new Map();replyCacheRoom=rid;for(const m of items){if(!replyCache.has(m.gid))replyCache.set(m.gid,[]);replyCache.get(m.gid).push(m);}}
     const byGroup=replyCache;
     const keep=new Set();
     for(const g of visible){
-      if(keep.size>=6)break;
       if(!allowedReply(g))continue;
       let entry=buttons.get(g);
       if(entry&&entry.host.parentElement!==g){removeReply(g);entry=null;}
@@ -2209,13 +2209,15 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
       keep.add(g);
     }
     for(const g of [...buttons.keys()])if(!keep.has(g))removeReply(g);
-    scheduleReplySafety();
+    // Newly mounted or repositioned controls must be checked before paint.
+    if(replySafetyFrame)cancelAnimationFrame(replySafetyFrame);
+    replySafety();
   }
   function scheduleReplyDraw(){if(!replyFrame)replyFrame=requestAnimationFrame(drawReplyButtons);}
   function scanReplies(){
     replyTimer=0;
     if(!replyEnabled||!rid||!('IntersectionObserver' in window)){stopReplyTracking();return;}
-    if(pmSceneExpanded()||mode!=='idle'||task||panelOpen||document.hidden){clearReplyButtons();return;}
+    if(mode!=='idle'||task||panelOpen||document.hidden){clearReplyButtons();return;}
     if(!replyObserver){
       replyObserver=new IntersectionObserver(entries=>{for(const e of entries){if(e.isIntersecting)visible.add(e.target);else visible.delete(e.target);}scheduleReplyDraw();});
       if('ResizeObserver' in window)replyResize=new ResizeObserver(()=>scheduleReplyDraw());
@@ -2256,7 +2258,7 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   }
   function scheduleReplyScan(){
     if(!replyEnabled){stopReplyTracking();return;}
-    if(pmSceneExpanded()||mode!=='idle'||panelOpen||task){stopReplyTracking();return;}
+    if(mode!=='idle'||panelOpen||task){stopReplyTracking();return;}
     if(!replyTimer)replyTimer=setTimeout(scanReplies,250);
   }
   $('replyButtons').onchange=()=>{
@@ -2267,8 +2269,9 @@ mark{color:#f2e6ff;background:#574372;border-radius:3px;box-decoration-break:clo
   // Scroll, input layout, viewport and animation changes must all recheck
   // visibility. Only our own controls change; the native layout is untouched.
   for(const ev of ['scroll','wheel','touchmove'])window.addEventListener(ev,replyOnMotion,{capture:true,passive:true});
-  window.addEventListener('resize',()=>{if(replyEnabled){hideQuickControls();scheduleReplyDraw();}},{passive:true});
-  window.visualViewport?.addEventListener('resize',()=>{if(replyEnabled){hideQuickControls();scheduleReplyDraw();}},{passive:true});
+  const replyViewportChange=()=>{if(replyEnabled){scheduleReplySafety();scheduleReplyDraw();}};
+  window.addEventListener('resize',replyViewportChange,{passive:true});
+  window.visualViewport?.addEventListener('resize',replyViewportChange,{passive:true});
   window.visualViewport?.addEventListener('scroll',replyOnMotion,{passive:true});
   for(const ev of ['transitionend','animationend','focusin','focusout'])document.addEventListener(ev,()=>{if(replyEnabled)scheduleReplySafety();},true);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)clearReplyButtons();else scheduleReplyScan();});
